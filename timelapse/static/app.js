@@ -15,6 +15,7 @@
   const fullDayStartDate = document.querySelector("#full-day-start-date");
   const fullDayEndDate = document.querySelector("#full-day-end-date");
   const previewButton = document.querySelector("#load-previews");
+  const previewGrid = document.querySelector(".preview-grid");
   const previewCamera = document.querySelector("#preview-camera");
   const liveDot = document.querySelector("#live-dot");
   const liveLabel = document.querySelector("#live-label");
@@ -38,7 +39,7 @@
     liveDot?.classList.toggle("online", !storageLow);
     liveDot?.classList.toggle("storage-low", storageLow);
     liveDot?.classList.remove("offline");
-    if (liveLabel) liveLabel.textContent = "Server Connected";
+    if (liveLabel) liveLabel.textContent = storageLow ? "Low disk space" : "Server connected";
   }
 
   function updateStorageState(container) {
@@ -55,7 +56,7 @@
   function updateSelectionCount() {
     const count = selectedCameras().length;
     if (selectionCount) {
-      selectionCount.textContent = `${count} Selected`;
+      selectionCount.textContent = `${count} selected`;
     }
   }
 
@@ -64,25 +65,18 @@
     const cameras = selectedCameras();
     const previousCameraId = previewCamera.value;
     previewCamera.replaceChildren();
+    previewButton.disabled = previewCamera.disabled = !cameras.length;
     if (!cameras.length) {
-      previewCamera.append(new Option("Select A Camera", ""));
-      previewCamera.disabled = true;
-      if (previewsActivated && previousCameraId) {
-        schedulePreview("start");
-        schedulePreview("end");
-      }
-      return;
+      previewCamera.append(new Option("Select a camera", ""));
     }
     for (const camera of cameras) {
       previewCamera.append(new Option(camera.dataset.cameraName || camera.value, camera.value));
     }
-    previewCamera.disabled = false;
     if (cameras.some((camera) => camera.value === previousCameraId)) {
       previewCamera.value = previousCameraId;
     }
     if (previewsActivated && previewCamera.value !== previousCameraId) {
-      schedulePreview("start");
-      schedulePreview("end");
+      loadPreviews();
     }
   }
 
@@ -95,7 +89,10 @@
   }
 
   function updateFullDayEnd() {
-    if (!fullDayStartDate?.value || !fullDayEndDate) return;
+    if (!fullDayStartDate.value) {
+      fullDayEndDate.value = "";
+      return;
+    }
     const [year, month, day] = fullDayStartDate.value.split("-").map(Number);
     const end = new Date(Date.UTC(year, month - 1, day + 1));
     fullDayEndDate.value = end.toISOString().slice(0, 10);
@@ -109,35 +106,21 @@
         end: form?.querySelector('input[name="end"]')?.value,
       };
     }
-    const day = form?.querySelector('input[name="day"]')?.value;
-    if (!day) {
-      return { start: null, end: null };
-    }
-    const start = new Date(`${day}T00:00:00`);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    const localValue = (value) => {
-      const offset = value.getTimezoneOffset();
-      const local = new Date(value.getTime() - offset * 60_000);
-      return local.toISOString().slice(0, 19);
+    // Keep server wall times independent of the browser's timezone.
+    return {
+      start: fullDayStartDate.value && `${fullDayStartDate.value}T00:00:00`,
+      end: fullDayEndDate.value && `${fullDayEndDate.value}T00:00:00`,
     };
-    return { start: localValue(start), end: localValue(end) };
   }
 
-  function showPreviewImage(card, blob, source) {
+  function showPreviewImage(card, blob, source, timestamp) {
     const frame = card.querySelector(".preview-frame");
-    const caption = card.querySelector("figcaption");
-    const boundary = card.dataset.boundary;
-    const oldImage = frame.querySelector("img");
-    if (oldImage?.src.startsWith("blob:")) {
-      URL.revokeObjectURL(oldImage.src);
-    }
+    const caption = card.querySelector("figcaption span");
     const image = document.createElement("img");
-    image.alt = `${boundary} camera preview`;
+    image.alt = `${card.dataset.boundary} camera preview`;
     image.src = URL.createObjectURL(blob);
     frame.replaceChildren(image);
-    frame.classList.remove("loading");
-    caption.textContent = `${boundary === "start" ? "Start" : "End"} Frame${source === "live" ? " · Live Fallback" : ""}`;
+    caption.textContent = source === "live" ? "Live fallback" : timestamp.slice(0, 16).replace("T", " ");
   }
 
   async function loadPreview(card, cameraId, timestamp, controller) {
@@ -146,13 +129,13 @@
     const cacheKey = `${cameraId}|${timestamp}`;
     const cached = previewCache.get(cacheKey);
     if (cached) {
-      showPreviewImage(card, cached.blob, cached.source);
+      showPreviewImage(card, cached.blob, cached.source, timestamp);
       if (previewControllers[boundary] === controller) {
         previewControllers[boundary] = null;
       }
       return;
     }
-    frame.classList.add("loading");
+    frame.textContent = "Loading…";
     try {
       const response = await fetch(
         `/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(timestamp)}`,
@@ -163,23 +146,22 @@
       }
       const blob = await response.blob();
       const source = response.headers.get("X-TimeLapse-Thumbnail-Source");
-      previewCache.set(cacheKey, { blob, source });
-      showPreviewImage(card, blob, source);
+      if (source !== "live") previewCache.set(cacheKey, { blob, source });
+      showPreviewImage(card, blob, source, timestamp);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
       }
       const message = error instanceof Error ? error.message : "Preview unavailable";
-      frame.replaceChildren(Object.assign(document.createElement("span"), { textContent: message }));
+      frame.textContent = message;
     } finally {
       if (previewControllers[boundary] === controller) {
-        frame.classList.remove("loading");
         previewControllers[boundary] = null;
       }
     }
   }
 
-  function loadPreviewBoundary(boundary) {
+  function loadPreviewBoundary(boundary, refresh = false) {
     const cameraId = previewCamera?.value;
     const timestamps = boundaryTimestamps();
     const card = document.querySelector(`.preview-card[data-boundary="${boundary}"]`);
@@ -188,11 +170,16 @@
 
     previewControllers[boundary]?.abort();
     previewControllers[boundary] = null;
-    if (!cameraId || !timestamps[boundary]) {
-      frame.classList.remove("loading");
-      frame.replaceChildren(Object.assign(document.createElement("span"), { textContent: "Select A Camera And Range" }));
+    const oldImage = frame.querySelector("img");
+    if (oldImage) URL.revokeObjectURL(oldImage.src);
+    frame.replaceChildren();
+    card.querySelector("figcaption span").textContent = "";
+    if (!cameraId) return;
+    if (!timestamps[boundary]) {
+      frame.textContent = "Select a time range";
       return;
     }
+    if (refresh) previewCache.delete(`${cameraId}|${timestamps[boundary]}`);
 
     const controller = new AbortController();
     previewControllers[boundary] = controller;
@@ -230,14 +217,15 @@
     }
   }
 
-  function loadPreviews() {
+  function loadPreviews(refresh = false) {
     previewsActivated = true;
-    if (previewButton) previewButton.textContent = "Refresh Previews";
+    previewGrid.hidden = !previewCamera.value;
+    previewButton.textContent = previewGrid.hidden ? "Load frames" : "Refresh frames";
     for (const boundary of ["start", "end"]) {
       clearTimeout(previewTimers[boundary]);
       previewTimers[boundary] = null;
       previewDirty[boundary] = false;
-      loadPreviewBoundary(boundary);
+      loadPreviewBoundary(boundary, refresh);
     }
   }
 
@@ -260,7 +248,7 @@
     const videoUrl = button.dataset.videoUrl;
     if (!videoUrl || !videoPlayerDialog || !exportVideoPlayer) return;
     if (videoPlayerTitle) {
-      videoPlayerTitle.textContent = button.dataset.videoTitle || "Play Export";
+      videoPlayerTitle.textContent = button.dataset.videoTitle || "Play export";
     }
     exportVideoPlayer.src = videoUrl;
     videoPlayerDialog.showModal();
@@ -304,7 +292,7 @@
   });
 
   document.addEventListener("click", (event) => {
-    if (event.target.matches(".dismiss-toast")) {
+    if (event.target.closest(".dismiss-toast")) {
       event.target.closest(".toast")?.remove();
     }
     const playButton = event.target.closest(".play-button[data-video-url]");
@@ -321,10 +309,9 @@
     updateStorageState(event.detail.target);
   });
 
-  previewButton?.addEventListener("click", loadPreviews);
+  previewButton?.addEventListener("click", () => loadPreviews(true));
   previewCamera?.addEventListener("change", () => {
-    schedulePreview("start");
-    schedulePreview("end");
+    if (previewsActivated) loadPreviews();
   });
   serverInfoButton?.addEventListener("click", () => serverInfoDialog?.showModal());
   serverInfoDialog?.addEventListener("click", (event) => {

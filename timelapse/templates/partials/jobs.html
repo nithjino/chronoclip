@@ -1,8 +1,8 @@
+{% from "partials/icons.html" import icon %}
 {% if not jobs and not unlisted_exports %}
   <div class="empty-state">
-    <span class="empty-glyph" aria-hidden="true">▶</span>
-    <strong>No Exports Yet</strong>
-    <p>Your active and completed timelapses will appear here.</p>
+    <strong>No exports yet</strong>
+    <p>Start an export to track its progress and play the finished timelapse here</p>
   </div>
 {% else %}
   {% if jobs %}<div class="job-list">
@@ -11,10 +11,10 @@
         <div class="job-topline">
           <div class="job-title-row">
             <strong>{{ job.camera.name }}</strong>
-            {% if job.daily %}<span class="mini-chip">Daily</span>{% endif %}
+            {% if job.daily %}<span class="daily-label">Daily</span>{% endif %}
           </div>
-          <span class="status-badge">{{ job | job_status }}</span>
-          <p class="job-range">{{ job.start | datetime }} — {{ job.end | datetime }}</p>
+          <span class="job-status">{{ job | job_status }}</span>
+          <p class="job-range">{{ job | job_range }} · {{ job.speed }}</p>
           {% set file_size = job.display_file_size %}
           {% if file_size is not none %}
             <small class="job-file-size">{{ file_size | bytes }}</small>
@@ -24,12 +24,12 @@
         {% if job.status == 'running' %}
           <div class="progress-wrap">
             {% if job.progress_percent is not none %}
-              <progress max="100" value="{{ job.progress_percent }}">{{ '%.1f' | format(job.progress_percent) }}%</progress>
+              <progress aria-label="Export progress" max="100" value="{{ job.progress_percent }}">{{ '%.1f' | format(job.progress_percent) }}%</progress>
             {% else %}
-              <div class="indeterminate-progress"><span></span></div>
+              <progress aria-label="Export progress"></progress>
             {% endif %}
             <div class="progress-copy">
-              <span>{{ job.downloaded_bytes | bytes }}{% if job.total_bytes %} / {{ job.total_bytes | bytes }}{% endif %}</span>
+              <span>{% if job.progress_percent is not none %}{{ '%.1f' | format(job.progress_percent) }}% · {% endif %}{{ job.downloaded_bytes | bytes }}{% if job.total_bytes %} / {{ job.total_bytes | bytes }}{% endif %}</span>
               <span>{{ job.bytes_per_second | int | bytes }}/s</span>
             </div>
           </div>
@@ -38,10 +38,14 @@
         {% endif %}
 
         <div class="job-footer">
-          <span>{{ job.speed }} · {{ job.output.name }}</span>
+          {# HTMX looks up preserved elements with a CSS selector. Daily job IDs contain colons. #}
+          <details class="filename" id="filename-{{ job.id.encode().hex() }}" hx-preserve>
+            <summary>File name</summary>
+            <code>{{ job.output.name }}</code>
+          </details>
           <div class="job-actions">
             {% if job.status == 'completed' %}
-              <a class="small-button primary" href="/exports/{{ job.id }}">Download</a>
+              <a class="small-button" href="/exports/{{ job.id }}">{{ icon('download') }} Download</a>
             {% endif %}
             <button
               class="small-button play-button"
@@ -55,49 +59,28 @@
                 title="Available when the export is ready"
                 aria-label="Play {{ job.camera.name }} export (available when ready)"
               {% endif %}
-            >Play</button>
-            {% if job.status == 'completed' %}
+            >{{ icon('play') }} Play</button>
+            {% if job.status in ('failed', 'cancelled') %}
               <button
-                class="small-button danger"
-                hx-delete="/actions/jobs/{{ job.id }}"
-                hx-target="#notifications"
-                hx-swap="innerHTML"
-              >Delete</button>
-            {% elif job.status in ('queued', 'running') %}
-              <button
-                class="small-button danger"
-                hx-delete="/actions/jobs/{{ job.id }}"
-                hx-target="#notifications"
-                hx-swap="innerHTML"
-              >Cancel</button>
-            {% elif job.status in ('failed', 'cancelled') %}
-              <button
-                class="small-button primary"
+                class="small-button"
                 hx-post="/actions/jobs/{{ job.id }}/retry"
                 hx-target="#notifications"
                 hx-swap="innerHTML"
               >Retry</button>
-              <button
-                class="small-button danger"
-                hx-delete="/actions/jobs/{{ job.id }}"
-                hx-target="#notifications"
-                hx-swap="innerHTML"
-              >Delete</button>
-            {% else %}
-              <button
-                class="small-button danger"
-                hx-delete="/actions/jobs/{{ job.id }}"
-                hx-target="#notifications"
-                hx-swap="innerHTML"
-              >Delete</button>
             {% endif %}
+            <button
+              class="small-button danger"
+              hx-delete="/actions/jobs/{{ job.id }}"
+              hx-target="#notifications"
+              hx-swap="innerHTML"
+            >{% if job.status in ('queued', 'running') %}Cancel{% else %}Delete{% endif %}</button>
           </div>
         </div>
       </article>
     {% endfor %}
   </div>{% endif %}
   {% if unlisted_exports %}
-    <p class="job-section-label">Older Exports</p>
+    <p class="job-section-label">Older exports</p>
     <div class="job-list">
       {% for file in unlisted_exports %}
         <article class="job-card status-completed">
@@ -107,16 +90,15 @@
             <small class="job-file-size">{{ file.size | bytes }}</small>
           </div>
           <div class="job-footer">
-            <span></span>
             <div class="job-actions">
-              <a class="small-button primary" href="/files/{{ file.name | urlencode }}">Download</a>
+              <a class="small-button" href="/files/{{ file.name | urlencode }}">{{ icon('download') }} Download</a>
               <button
                 class="small-button play-button"
                 type="button"
                 data-video-url="/files/{{ file.name | urlencode }}/play"
                 data-video-title="{{ file.name }}"
                 aria-label="Play {{ file.name }}"
-              >Play</button>
+              >{{ icon('play') }} Play</button>
               <button
                 class="small-button danger"
                 hx-delete="/actions/files/{{ file.name | urlencode }}"

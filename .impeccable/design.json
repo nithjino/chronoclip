@@ -1,0 +1,441 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T23:30:44+00:00",
+  "title": "Design System: TimeLapse",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "canonical": "#111214",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242526",
+          "#414243",
+          "#606163",
+          "#818285",
+          "#a4a5a7",
+          "#c8c9cb",
+          "#eeeef0"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#1a1b1e",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242526",
+          "#414244",
+          "#606164",
+          "#818286",
+          "#a4a5a8",
+          "#c8c9cb",
+          "#eeeef0"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control",
+        "canonical": "#232529",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414245",
+          "#5f6165",
+          "#808287",
+          "#a3a5a9",
+          "#c7c9cc",
+          "#edeef1"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "#303237",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414245",
+          "#5f6166",
+          "#808288",
+          "#a3a5aa",
+          "#c7c9cd",
+          "#edeef1"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#f2f3f5",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#a4a5a6",
+          "#c8c9ca",
+          "#eeeeef"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#bec1c8",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#404246",
+          "#5f6166",
+          "#7f8289",
+          "#a3a5aa",
+          "#c7c9cd",
+          "#edeef1"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#9b9fa9",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242528",
+          "#404247",
+          "#5e6169",
+          "#7e828c",
+          "#a2a5ad",
+          "#c6c9cf",
+          "#edeef3"
+        ]
+      },
+      "signal-amber": {
+        "role": "primary",
+        "displayName": "Signal Amber",
+        "canonical": "#ffc857",
+        "tonalRamp": [
+          "#120900",
+          "#342100",
+          "#593c00",
+          "#815900",
+          "#ab7800",
+          "#c89e4a",
+          "#e5c488",
+          "#ffecc2"
+        ]
+      },
+      "signal-amber-hover": {
+        "role": "primary",
+        "displayName": "Signal Amber Hover",
+        "canonical": "#ffd682",
+        "tonalRamp": [
+          "#110a01",
+          "#302304",
+          "#543e0b",
+          "#7a5c15",
+          "#a17c24",
+          "#c0a161",
+          "#dec696",
+          "#fdedcc"
+        ]
+      },
+      "amber-ink": {
+        "role": "primary",
+        "displayName": "Amber Ink",
+        "canonical": "#221a0c",
+        "tonalRamp": [
+          "#0d0b08",
+          "#28251f",
+          "#474138",
+          "#686053",
+          "#8b8170",
+          "#aca496",
+          "#cfc8bd",
+          "#f2eee6"
+        ]
+      },
+      "ok-green": {
+        "role": "status",
+        "displayName": "OK Green",
+        "canonical": "#71cba2",
+        "tonalRamp": [
+          "#020f08",
+          "#0b2c1e",
+          "#194d37",
+          "#287053",
+          "#3b9670",
+          "#72b696",
+          "#a4d7bd",
+          "#d5f8e6"
+        ]
+      },
+      "fault-coral": {
+        "role": "status",
+        "displayName": "Fault Coral",
+        "canonical": "#ff9996",
+        "tonalRamp": [
+          "#160606",
+          "#3b1919",
+          "#652f2f",
+          "#924747",
+          "#c06261",
+          "#dc8c89",
+          "#f6b7b3",
+          "#ffe2df"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgb(240 242 248 / 10%)"
+      },
+      "backdrop": {
+        "role": "neutral",
+        "displayName": "Backdrop",
+        "canonical": "rgb(0 0 0 / 68%)"
+      },
+      "selection": {
+        "role": "primary",
+        "displayName": "Selection",
+        "canonical": "rgb(255 200 87 / 28%)"
+      }
+    },
+    "typographyMeta": {
+      "login-title": {
+        "displayName": "Login Title",
+        "purpose": "Sign-in card heading only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Panel headings."
+      },
+      "dialog-title": {
+        "displayName": "Dialog Title",
+        "purpose": "Dialog headings; brand name at weight 600."
+      },
+      "touch-input": {
+        "displayName": "Touch Input",
+        "purpose": "Login inputs and all inputs under 680px, to stop phone zoom."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Form section headings, job and automation names, primary button label."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text and input values."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Button labels and secondary 13px text."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Metadata, file names, progress details."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "File paths and frame timestamps only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dialog-backdrop",
+        "value": "rgb(0 0 0 / 68%)",
+        "purpose": "Dialog ::backdrop only; the system has no box-shadows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "All control transitions."
+      },
+      {
+        "name": "control-transition",
+        "value": "140ms",
+        "purpose": "Background, border and color changes on buttons and inputs."
+      },
+      {
+        "name": "indeterminate-progress",
+        "value": "1.6s linear infinite",
+        "purpose": "Sliding amber band when an export's total size is unknown."
+      },
+      {
+        "name": "spinner",
+        "value": "800ms linear infinite",
+        "purpose": "Loading spinner rotation."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce disables all transitions and animations",
+        "purpose": "Accessibility."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "viewport-sm",
+        "value": "380px"
+      },
+      {
+        "name": "viewport-md",
+        "value": "680px"
+      },
+      {
+        "name": "viewport-stack",
+        "value": "960px"
+      },
+      {
+        "name": "viewport-lg",
+        "value": "1100px"
+      },
+      {
+        "name": "panel-sm",
+        "value": "360px (container)"
+      },
+      {
+        "name": "panel-md",
+        "value": "420px (container)"
+      },
+      {
+        "name": "panel-lg",
+        "value": "520px (container)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one loud action per surface: Start export, Sign in.",
+      "html": "<button class=\"ds-btn-primary\">Start export</button>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-btn-primary{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border:0;border-radius:8px;background:var(--accent);color:#221a0c;font:600 15px/20px Geist, system-ui, sans-serif;cursor:pointer;transition:background-color 140ms var(--ease);} .ds-btn-primary:hover{background:#ffd682;} .ds-btn-primary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;} .ds-btn-primary:active{background:var(--accent);}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default button: Create daily automation, Refresh frames.",
+      "html": "<button class=\"ds-btn\">Refresh frames</button>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--control);color:var(--secondary);font:500 13px/20px Geist, system-ui, sans-serif;cursor:pointer;transition:background-color 140ms var(--ease),border-color 140ms var(--ease),color 140ms var(--ease);} .ds-btn:hover{background:var(--hover);color:var(--ink);} .ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;} .ds-btn:active{background:var(--control);} "
+    },
+    {
+      "name": "Small Button",
+      "kind": "button",
+      "refersTo": "button-small",
+      "description": "Row actions on export jobs.",
+      "html": "<span style=\"display:flex;gap:8px\"><button class=\"ds-btn ds-btn-small\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/></svg> Download</button><button class=\"ds-btn ds-btn-small\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/></svg> Play</button></span>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--control);color:var(--secondary);font:500 13px/20px Geist, system-ui, sans-serif;cursor:pointer;transition:background-color 140ms var(--ease),border-color 140ms var(--ease),color 140ms var(--ease);} .ds-btn:hover{background:var(--hover);color:var(--ink);} .ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;} .ds-btn:active{background:var(--control);} .ds-btn-small{min-height:32px;padding:4px 8px;}"
+    },
+    {
+      "name": "Text Button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Low-weight actions; destructive ones turn coral on hover.",
+      "html": "<span style=\"display:flex;gap:8px\"><button class=\"ds-btn ds-btn-text\">Cancel</button><button class=\"ds-btn ds-btn-text ds-danger\">Delete</button></span>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--control);color:var(--secondary);font:500 13px/20px Geist, system-ui, sans-serif;cursor:pointer;transition:background-color 140ms var(--ease),border-color 140ms var(--ease),color 140ms var(--ease);} .ds-btn:hover{background:var(--hover);color:var(--ink);} .ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;} .ds-btn:active{background:var(--control);} .ds-btn-text{background:transparent;border-color:transparent;min-height:32px;padding:4px 8px;} .ds-danger:hover{color:var(--danger);}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Inset field on the canvas tone with a 13px label above.",
+      "html": "<label class=\"ds-field\"><span>Automation name</span><input placeholder=\"Front doors\"></label>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-field{display:grid;gap:4px;color:var(--secondary);font-size:13px;} .ds-field input{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--canvas);color:var(--ink);font:400 14px/20px Geist, system-ui, sans-serif;} .ds-field input::placeholder{color:var(--muted);} .ds-field input:hover{border-color:var(--muted);} .ds-field input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Camera Option",
+      "kind": "custom",
+      "refersTo": "camera-option",
+      "description": "Selectable camera tile; checked tiles take an amber border.",
+      "html": "<div class=\"ds-cams\"><label class=\"ds-cam\"><input type=\"checkbox\" checked><span>Courtyard<small>G5 Bullet · Connected</small></span></label><label class=\"ds-cam\"><input type=\"checkbox\"><span>Garden<small>Connected</small></span></label></div>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-cams{display:grid;grid-template-columns:1fr 1fr;gap:8px;accent-color:var(--accent);} .ds-cam{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;} .ds-cam input{width:16px;height:16px;margin:0;} .ds-cam small{display:block;margin-top:2px;font-size:12px;line-height:16px;color:var(--muted);} .ds-cam:hover{background:var(--control);} .ds-cam:has(:checked){border-color:rgb(255 200 87 / 55%);background:var(--control);} .ds-cam:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Speed Chips",
+      "kind": "chip",
+      "refersTo": "speed-option",
+      "description": "Five equal radio chips; the checked speed turns amber.",
+      "html": "<div class=\"ds-speeds\"><label><input type=\"radio\" name=\"s\"><span>1x</span></label><label><input type=\"radio\" name=\"s\"><span>60x</span></label><label><input type=\"radio\" name=\"s\"><span>120x</span></label><label><input type=\"radio\" name=\"s\"><span>300x</span></label><label><input type=\"radio\" name=\"s\" checked><span>600x</span></label></div>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-speeds{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;} .ds-speeds label{position:relative;cursor:pointer;} .ds-speeds input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;} .ds-speeds span{display:grid;place-items:center;height:36px;border:1px solid var(--line);border-radius:8px;color:var(--secondary);font-weight:500;} .ds-speeds label:hover span{background:var(--control);color:var(--ink);} .ds-speeds input:checked+span{color:var(--accent);border-color:rgb(255 200 87 / 55%);background:var(--control);} .ds-speeds input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "segmented-control",
+      "description": "Two-way mode switch: Full day or Exact range.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><label><input type=\"radio\" name=\"m\"><span>Full day</span></label><label><input type=\"radio\" name=\"m\" checked><span>Exact range</span></label></div>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-seg{display:inline-flex;padding:4px;border-radius:12px;background:var(--canvas);} .ds-seg label{position:relative;cursor:pointer;} .ds-seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;} .ds-seg span{display:grid;place-items:center;height:32px;padding:0 12px;border:1px solid transparent;border-radius:8px;color:var(--secondary);font:500 13px/20px Geist, system-ui, sans-serif;} .ds-seg label:hover span{background:var(--control);color:var(--ink);} .ds-seg input:checked+span{background:var(--hover);border-color:var(--line);color:var(--ink);} .ds-seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Job Row",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "An Export Job in progress: dot-and-word status, amber progress, tabular details.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-job\"><div class=\"ds-top\"><strong>Courtyard</strong><span class=\"ds-status\">Exporting</span><span class=\"ds-sub\">Dec 11, 2026 · 10:00–16:00 · 120x</span><span class=\"ds-sub ds-end\">279.5 MiB</span></div><div class=\"ds-bar\"><i style=\"width:57%\"></i></div><div class=\"ds-cap\"><span>57.0% · 159.4 MiB / 279.5 MiB</span><span>4.7 MiB/s</span></div></div></div>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-panel{padding:24px;background:var(--panel);border:1px solid var(--line);border-radius:16px;} .ds-top{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline;} .ds-top strong{font-size:15px;font-weight:500;} .ds-sub{font-size:13px;color:var(--secondary);} .ds-end{justify-self:end;} .ds-status{display:flex;align-items:center;gap:8px;justify-self:end;font-size:13px;color:var(--secondary);} .ds-status::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent);} .ds-bar{height:8px;margin:8px 0 4px;border-radius:4px;overflow:hidden;background:var(--hover);} .ds-bar i{display:block;height:100%;background:var(--accent);} .ds-cap{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);}"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Bottom-right notification on the control tone.",
+      "html": "<div class=\"ds-toast\"><span>Export queued for Front Door.</span><button aria-label=\"Dismiss\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></div>",
+      "css": ":host{--canvas:#111214;--panel:#1a1b1e;--control:#232529;--hover:#303237;--line:rgb(240 242 248 / 10%);--ink:#f2f3f5;--secondary:#bec1c8;--muted:#9b9fa9;--accent:#ffc857;--success:#71cba2;--danger:#ff9996;--ease:cubic-bezier(0.22, 1, 0.36, 1);font:400 14px/20px Geist, system-ui, sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);} .ds-toast{display:flex;align-items:center;gap:12px;max-width:400px;padding:12px;background:var(--control);border:1px solid var(--line);border-radius:12px;} .ds-toast button{margin-left:auto;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--secondary);cursor:pointer;} .ds-toast button:hover{background:var(--hover);color:var(--ink);} .ds-toast button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;} .ds-toast button:active{background:var(--control);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Workbench",
+    "overview": "TimeLapse is a plain, well-kept tool laid out on a dark bench. Everything on it is there to be used: a camera list, a time range, a speed, two frames to check, one button to start, and a list of exports that tells you exactly where each one stands. Nothing is ornamental. Labels say what a control does in the product's own words (Daily Automation, Export Job), and numbers sit in tabular figures so sizes, times and progress line up and can be compared at a glance.\n\nThe surface is dark and flat. Depth comes from three close tones (canvas, panel, control) and 1px hairlines, never from shadows or glow. One warm color, Signal Amber, marks the single thing that matters in each place: the primary action, the current selection, an export in progress, keyboard focus. Green and coral appear only as small status signals. The type is one family, Geist, at a narrow range of sizes and two weights, so hierarchy comes from placement and spacing more than from scale.\n\nThis system rejects four looks by name: anything that resembles Ubiquiti's UniFi consoles (the project is independent and must not look official), generic SaaS styling (purple gradients, glows, glassy cards, emoji, big hero numbers), surveillance-ops styling (red alerts, scanlines, CCTV-monitor or hacker aesthetics), and a light theme. The dashboard is dark-only.",
+    "keyCharacteristics": [
+      "Dark-only, flat, tonal layering with hairline borders",
+      "One accent, Signal Amber, spent on one thing per region",
+      "Single typeface (Geist variable) with tabular numbers throughout",
+      "Dense but calm: 4px base rhythm, 8px control radius, 16px panel radius",
+      "Status shown by small 8px dots and short words, not banners or fills",
+      "Layout reflows by container width so the panel works in split screens"
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Signal Amber marks the single most important thing in a region. If two amber elements compete in the same panel section, one of them is wrong.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dot Not Flood Rule",
+        "body": "Status color lives in an 8px dot or a line of text. Never fill a card, row or banner with green, amber or coral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Weights Rule",
+        "body": "Use 400 and 500. The primary button (600) and the brand name (600) are the only exceptions.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Shadow Rule",
+        "body": "Separate things with a tone step or a hairline. If something seems to need a shadow to stand out, it needs a different tone or less around it instead.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep every surface on the Canvas → Panel → Control → Hover ramp with 1px Hairline borders.",
+      "**Do** spend Signal Amber (#ffc857) on one element per region: the primary action, the selection, progress or focus.",
+      "**Do** show status as an 8px dot plus a short word.",
+      "**Do** use Geist at 400 or 500 with tabular numbers, and mono only for paths and timestamps.",
+      "**Do** use Lucide icons at 16px with a 1.5px stroke, inline and `currentColor`.",
+      "**Do** reflow panel contents with container queries so the form works at any panel width.",
+      "**Do** keep 2px Signal Amber focus outlines on every interactive element and honor `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "**Don't** add `box-shadow`, glow, blur or gradients. The one exception is the hard-edged sliding band on a progress bar of unknown length.",
+      "**Don't** imitate Ubiquiti's UniFi consoles: no UniFi blue, no UniFi icons or layout cues.",
+      "**Don't** use generic SaaS styling: purple gradients, glassy cards, emoji or oversized hero statistics.",
+      "**Don't** use surveillance-ops styling: red alert fills, scanlines, CCTV-monitor frames or terminal-green text.",
+      "**Don't** add a light theme; the dashboard is dark-only (`color-scheme: dark`).",
+      "**Don't** fill rows, cards or banners with status colors.",
+      "**Don't** put white text on Signal Amber; use Amber Ink (#221a0c).",
+      "**Don't** introduce a second typeface or weights beyond 400, 500 and 600."
+    ]
+  }
+}

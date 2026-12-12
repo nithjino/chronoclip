@@ -1,30 +1,18 @@
 <div class="server-info-row">
-  <div class="connection-icon ready" aria-hidden="true">✓</div>
-  <div>
-    <strong>Server Healthy</strong>
-    <p>{% if active_jobs %}{{ active_jobs }} Active Export{% if active_jobs != 1 %}s{% endif %}{% else %}No Active Exports{% endif %}</p>
-  </div>
+  <strong>Server healthy</strong>
+  <p>{{ active_jobs }} active export{% if active_jobs != 1 %}s{% endif %}</p>
 </div>
 <div class="server-info-row">
-  <div class="connection-icon ready" aria-hidden="true">v</div>
-  <div>
-    <strong>TimeLapse Version</strong>
-    <p><code>{{ timelapse_version }}</code></p>
-  </div>
+  <strong>TimeLapse version</strong>
+  <p><code>{{ timelapse_version }}</code></p>
 </div>
 <div class="server-info-row">
   {% if settings.connection_ready %}
-    <div class="connection-icon ready" aria-hidden="true">✓</div>
-    <div>
-      <strong>Protect Connection Configured</strong>
-      <p>Exports save to <code>{{ settings.output_dir }}</code></p>
-    </div>
+    <strong>Protect connection configured</strong>
+    <p>Exports save to <code>{{ settings.output_dir }}</code></p>
   {% else %}
-    <div class="connection-icon warning" aria-hidden="true">!</div>
-    <div>
-      <strong>Configuration Needed</strong>
-      <p>Add {{ settings.missing_connection_values | join(', ') }} and restart.</p>
-    </div>
+    <strong class="warning">Configuration needed</strong>
+    <p>Add {{ settings.missing_connection_values | join(', ') }} and restart</p>
   {% endif %}
 </div>
 <div
@@ -32,18 +20,14 @@
   id="host-storage-status"
   data-storage-low="{{ 'true' if storage.low else 'false' }}"
 >
-  <div class="connection-icon {% if storage.low %}danger{% else %}ready{% endif %}" aria-hidden="true">
-    {% if storage.low %}!{% else %}✓{% endif %}
-  </div>
-  <div>
-    <strong>Host Storage</strong>
-    {% if storage.free_percent is not none %}
-      <p>
-        {{ storage.free_bytes | bytes }} free of {{ storage.total_bytes | bytes }}
-        ({{ '%.1f' | format(storage.free_percent) }}% available)
-      </p>
-    {% else %}
-      <p>Available storage could not be measured.</p>
-    {% endif %}
-  </div>
+  <strong>Host storage</strong>
+  {% if storage.low %}<p class="warning">Low disk space</p>{% endif %}
+  {% if storage.free_percent is not none %}
+    <p>
+      {{ storage.free_bytes | bytes }} free of {{ storage.total_bytes | bytes }}
+      ({{ '%.1f' | format(storage.free_percent) }}% available)
+    </p>
+  {% else %}
+    <p>Available storage could not be measured</p>
+  {% endif %}
 </div>

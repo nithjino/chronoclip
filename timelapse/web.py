@@ -106,16 +106,24 @@ def _format_datetime(value: datetime | None, settings: WebSettings) -> str:
     if value is None:
         return "—"
     local = settings.localize(value)
-    return f"{local:%b} {local.day}, {local:%Y} · {local.strftime('%I').lstrip('0')}:{local:%M %p}"
+    return f"{local:%b} {local.day}, {local:%Y} · {local:%H:%M}"
+
+
+def _format_job_range(job: ExportJob, settings: WebSettings) -> str:
+    start = settings.localize(job.start)
+    end = settings.localize(job.end)
+    if start.date() == end.date():
+        return f"{_format_date(start.date())} · {start:%H:%M}\u2013{end:%H:%M}"
+    return f"{_format_date(start.date())} · {start:%H:%M} \u2013 {_format_date(end.date())} · {end:%H:%M}"
 
 
 def _format_date(value: date | None) -> str:
-    return "Not Run Yet" if value is None else f"{value:%b} {value.day}, {value:%Y}"
+    return "None yet" if value is None else f"{value:%b} {value.day}, {value:%Y}"
 
 
 def _job_status(job: ExportJob) -> str:
     if job.status == "queued" and job.error:
-        return "Queued — Rate Limited"
+        return "Queued — rate limited"
     labels = {
         "queued": "Queued",
         "running": "Exporting",
@@ -135,8 +143,7 @@ def _schedule_next_run(schedule: DailyAutomation, settings: WebSettings) -> str:
         return _format_datetime(schedule.next_retry_at, settings)
     now = settings.now()
     tomorrow = settings.day_bounds(now.date())[1]
-    hour = tomorrow.strftime("%I").lstrip("0")
-    return f"{tomorrow:%b} {tomorrow.day} at {hour}:{tomorrow:%M %p %Z}"
+    return f"{tomorrow:%b} {tomorrow.day} at {tomorrow:%H:%M %Z}"
 
 
 class _SessionStore:
@@ -387,6 +394,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     templates.env.filters["bytes"] = format_bytes
     templates.env.filters["datetime"] = lambda value: _format_datetime(value, configured_settings)
     templates.env.filters["date"] = _format_date
+    templates.env.filters["job_range"] = lambda job: _format_job_range(job, configured_settings)
     templates.env.filters["job_status"] = _job_status
     templates.env.filters["next_run"] = lambda schedule: _schedule_next_run(schedule, configured_settings)
     templates.env.globals["timelapse_version"] = __version__
