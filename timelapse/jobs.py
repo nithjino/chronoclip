@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from timelapse.config import Config
     from timelapse.protect import CameraInfo
 
-DEFAULT_MAX_ACTIVE_EXPORTS = 4
+DEFAULT_MAX_ACTIVE_EXPORTS = 2
 RATE_LIMIT_FALLBACK_SECONDS = 60.0
 
 CoordinatorJobStatus = Literal["pending", "queued", "running", "completed", "failed", "cancelled"]

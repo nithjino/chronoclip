@@ -8,11 +8,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from aiohttp import ClientTimeout
 from uiprotect.exceptions import UnifiProtectError
 
 from timelapse import OperationTimeoutError, TimelapseError
 from timelapse.download import download_timelapse
-from timelapse.protect import load_cameras, parse_connection, private_operation
+from timelapse.protect import load_cameras, parse_connection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from timelapse.protect import CameraInfo, ProtectClients
 
 _LOGGER = logging.getLogger(__name__)
+THUMBNAIL_TIMEOUT = ClientTimeout(total=30)
 
 
 @dataclass(frozen=True)
@@ -37,10 +39,13 @@ class CameraThumbnail:
 @asynccontextmanager
 async def _operation_timeout(seconds: int, operation: str) -> AsyncIterator[None]:
     """Apply the configured whole-operation deadline; zero disables it."""
+    deadline = asyncio.timeout(seconds or None)
     try:
-        async with asyncio.timeout(seconds or None):
+        async with deadline:
             yield
     except TimeoutError as exc:
+        if not deadline.expired():  # a socket read timeout, not this deadline
+            raise
         message = f"{operation} exceeded the configured {seconds}-second operation timeout."
         raise OperationTimeoutError(message) from exc
 
@@ -70,13 +75,13 @@ async def fetch_camera_thumbnail(
     client = clients.get(config, connection)
     async with _operation_timeout(config.request_timeout_seconds, f"Thumbnail request for {camera.name}"):
         try:
-            slots = clients.slots(connection).thumbnails
-            async with private_operation(slots, client, operation=f"thumbnail request for {camera.name}"):
+            async with clients.thumbnail_slots(connection):
+                await client.ensure_authenticated()
                 image = await client.api_request_raw(
                     f"cameras/{camera.id}/recording-snapshot",
                     params={"ts": int(timestamp.timestamp() * 1000), "w": width, "h": height},
                     raise_exception=True,
-                    timeout=0,
+                    timeout=THUMBNAIL_TIMEOUT,
                 )
             if image:
                 return CameraThumbnail(image, "exact")
@@ -89,7 +94,7 @@ async def fetch_camera_thumbnail(
                 raise_exception=True,
                 url=f"/v1/cameras/{camera.id}/snapshot",
                 params={"highQuality": "false"},
-                timeout=0,
+                timeout=THUMBNAIL_TIMEOUT,
             )
         except Exception as exc:
             _LOGGER.warning("Live thumbnail failed for %s: %s: %s", camera.name, type(exc).__name__, exc)
@@ -112,7 +117,7 @@ async def export_timelapse(
     output: Path,
     progress_callback: ProgressCallback | None = None,
 ) -> None:
-    """Export one camera, holding a private-operation slot for the whole stream."""
+    """Export one camera; the caller limits how many run at once."""
     connection = parse_connection(config.instance_url)
     _LOGGER.info(
         "Timelapse export started: camera=%s, range=%s to %s, speed=%s, output=%s",
@@ -124,12 +129,8 @@ async def export_timelapse(
     )
     client = clients.get(config, connection)
     try:
-        async with (
-            _operation_timeout(config.request_timeout_seconds, f"Timelapse export for {camera.name}"),
-            private_operation(
-                clients.slots(connection).exports, client, operation=f"timelapse export for {camera.name}"
-            ),
-        ):
+        async with _operation_timeout(config.request_timeout_seconds, f"Timelapse export for {camera.name}"):
+            await client.ensure_authenticated()
             await download_timelapse(config, connection, client, camera, output, progress_callback)
     except Exception:
         _LOGGER.exception("Timelapse export failed for %s", camera.name)

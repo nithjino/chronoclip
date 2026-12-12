@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import json
 import os
@@ -872,6 +873,32 @@ def test_automation_persistence_failure_rolls_back_without_starting_task(
 
     assert not state.automations
     assert not state._automation_tasks
+
+
+def test_unexpected_automation_error_pauses_it_visibly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = WebState(_settings(tmp_path), camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
+
+    def disk_full(_serialized: str) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    async def exercise() -> None:
+        await state.start()
+        monkeypatch.setattr(state, "_write_job_state", disk_full)
+        automation = await state.create_automation("Front Door", ["camera-1"], "600x")
+        for _ in range(200):
+            if state.automations[automation.id].status == "paused":
+                break
+            await asyncio.sleep(0.01)
+        assert not state._automation_tasks[automation.id].done()
+        monkeypatch.undo()
+        await state.close()
+
+    asyncio.run(exercise())
+
+    (automation,) = state.automations.values()
+    assert automation.status == "paused"
+    assert automation.last_error is not None
+    assert "No space left on device" in automation.last_error
 
 
 def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> None:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
@@ -11,13 +10,10 @@ from uiprotect.exceptions import NotAuthorized
 
 from timelapse import OperationTimeoutError, TimelapseError, service
 from timelapse.config import Config
-from timelapse.protect import EXPORT_SLOTS, CameraInfo, ConsoleSlots, ProtectClients
+from timelapse.protect import CameraInfo, ProtectClients
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
     from pathlib import Path
-
-    from timelapse.protect import ProtectConnection
 
 
 class _FakeClient:
@@ -26,6 +22,9 @@ class _FakeClient:
         self.error = error
         self.request_url = ""
         self.request_params: dict[str, object] = {}
+
+    async def ensure_authenticated(self) -> None:
+        pass
 
     async def api_request_raw(self, url: str, **kwargs: object) -> bytes | None:
         self.request_url = url
@@ -72,40 +71,25 @@ def _config(tmp_path: Path) -> Config:
 class _FakeClients:
     def __init__(self, client: _FakeClient) -> None:
         self.client = client
-        self.console = ConsoleSlots()
+        self.thumbnails = asyncio.Semaphore(2)
 
     def get(self, _config: Config, _connection: object) -> _FakeClient:
         return self.client
 
-    def slots(self, _connection: object) -> ConsoleSlots:
-        return self.console
+    def thumbnail_slots(self, _connection: object) -> asyncio.Semaphore:
+        return self.thumbnails
 
 
-def _clients(monkeypatch: pytest.MonkeyPatch, client: _FakeClient) -> ProtectClients:
-    @asynccontextmanager
-    async def fake_private_operation(
-        slots: asyncio.Semaphore,
-        _client: object,
-        *,
-        operation: str,
-    ) -> AsyncIterator[None]:
-        del operation
-        async with slots:
-            yield
-
-    monkeypatch.setattr(service, "private_operation", fake_private_operation)
+def _clients(client: _FakeClient) -> ProtectClients:
     return cast("ProtectClients", _FakeClients(client))
 
 
-def test_thumbnail_requests_historical_snapshot_with_timestamp(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
+def test_thumbnail_requests_historical_snapshot_with_timestamp(tmp_path: Path) -> None:
     client = _FakeClient(result=b"jpeg")
     config = _config(tmp_path)
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     timestamp = config.start
-    clients = _clients(monkeypatch, client)
+    clients = _clients(client)
 
     result = asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, timestamp))
 
@@ -115,21 +99,21 @@ def test_thumbnail_requests_historical_snapshot_with_timestamp(
     assert client.request_params == {"ts": int(timestamp.timestamp() * 1000), "w": 384, "h": 216}
 
 
-def test_thumbnail_permission_error_is_actionable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_thumbnail_permission_error_is_actionable(tmp_path: Path) -> None:
     client = _FakeClient(error=NotAuthorized("Unauthorized request"))
     config = _config(tmp_path)
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
-    clients = _clients(monkeypatch, client)
+    clients = _clients(client)
 
     with pytest.raises(TimelapseError, match="readmedia/livestream"):
         asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, config.start))
 
 
-def test_thumbnail_falls_back_to_api_token_live_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_thumbnail_falls_back_to_api_token_live_snapshot(tmp_path: Path) -> None:
     client = _LiveFallbackClient()
     config = _config(tmp_path)
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
-    clients = _clients(monkeypatch, client)
+    clients = _clients(client)
 
     result = asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, config.start))
 
@@ -149,24 +133,8 @@ def test_camera_discovery_timeout_covers_the_complete_operation(
         await asyncio.Event().wait()
         return []
 
-    clients = _clients(monkeypatch, client)
+    clients = _clients(client)
     monkeypatch.setattr(service, "load_cameras", blocked_load)
 
     with pytest.raises(OperationTimeoutError, match="configured 1-second operation timeout"):
         asyncio.run(service.list_available_cameras(clients, config))
-
-
-def test_thumbnail_does_not_wait_behind_exports(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    client = _FakeClient(result=b"jpeg")
-    config = _config(tmp_path)
-    camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
-    clients = _clients(monkeypatch, client)
-
-    async def exercise() -> bytes:
-        exports = clients.slots(cast("ProtectConnection", None)).exports
-        for _ in range(EXPORT_SLOTS):
-            await exports.acquire()
-        result = await asyncio.wait_for(service.fetch_camera_thumbnail(clients, config, camera, config.start), 1)
-        return result.image
-
-    assert asyncio.run(exercise()) == b"jpeg"
