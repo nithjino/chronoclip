@@ -680,7 +680,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             await web_state.resume_automation(automation_id)
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=400)
-        return message_response(request, "Daily Automation resumed.")
+        return message_response(request, "Daily Automation started.")
 
     @application.post("/actions/automations/{automation_id}/stop", response_class=HTMLResponse)
     async def stop_automation(request: Request, automation_id: SCHEDULE_ID) -> Response:
