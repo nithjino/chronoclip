@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from aiohttp import ClientSession, ClientTimeout, web
 
 import timelapse.download as download_module
 from timelapse import ProtectRateLimitError, TimelapseError
@@ -256,6 +257,54 @@ def test_download_cancellation_releases_response_and_removes_partial_file(tmp_pa
     assert response.released is True
     assert not output.exists()
     assert all(path.suffix != ".part" for path in tmp_path.iterdir())
+
+
+def test_download_fails_when_protect_stops_sending(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(download_module, "EXPORT_READ_TIMEOUT", ClientTimeout(sock_read=0.2))
+
+    async def stalled_export(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"Content-Type": "video/mp4"})
+        await response.prepare(request)
+        await response.write(b"\x00\x00\x00\x18ftypisom")
+        await asyncio.sleep(2)
+        return response
+
+    class _LocalClient:
+        def __init__(self, session: ClientSession, base_url: str) -> None:
+            self.session, self.base_url = session, base_url
+
+        async def request(self, method: str, url: str, **kwargs: object) -> object:
+            for upstream_only in ("require_auth", "auto_close"):
+                kwargs.pop(upstream_only)
+            return await self.session.request(method, self.base_url + url, **kwargs)  # type: ignore[arg-type]
+
+    async def exercise() -> None:
+        app = web.Application()
+        app.router.add_get("/proxy/protect/api/video/export", stalled_export)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+        try:
+            async with ClientSession() as session:
+                client = cast("ProtectApiClient", _LocalClient(session, f"http://127.0.0.1:{port}"))
+                await asyncio.wait_for(
+                    download_timelapse(
+                        _config(),
+                        parse_connection(_config().instance_url),
+                        client,
+                        CameraInfo(id="camera-1", name="Front Door", state=None, model=None),
+                        tmp_path / "stalled.mp4",
+                    ),
+                    timeout=10,
+                )
+        finally:
+            await runner.cleanup()
+
+    with pytest.raises(TimelapseError, match="stopped sending the export"):
+        asyncio.run(exercise())
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_download_rejects_known_size_before_streaming_when_storage_is_insufficient(

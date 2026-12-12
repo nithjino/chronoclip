@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 
+from timelapse import TimelapseError
 from timelapse.automation_registry import AutomationCamera, AutomationRegistry, ConnectionReference
 from timelapse.config import ConnectionSettings
 from timelapse.jobs import ExportJobCoordinator, ExportJobSpec
@@ -75,6 +76,58 @@ def test_engine_retries_only_missing_camera_and_advances_after_all_artifacts_val
         assert await engine.run_due_once(automation.id)
         assert attempts == {"camera-1": 1, "camera-2": 2}
         assert sleeps == [60]
+        assert registry.resolve(automation.id).next_day == date(2026, 8, 23)
+
+    asyncio.run(exercise())
+
+
+def test_unreachable_console_is_retried_like_a_failed_export(tmp_path) -> None:
+    async def exercise() -> None:
+        output = tmp_path / "exports"
+        output.mkdir()
+        now = datetime(2026, 8, 23, 12, tzinfo=UTC)
+        camera = CameraInfo("camera-1", "Front", None, None)
+        registry = AutomationRegistry(tmp_path / "automations.json")
+        registry.load()
+        automation = registry.add(
+            name="Home",
+            cameras=(AutomationCamera(camera.id, camera.name),),
+            connection=ConnectionReference("python-profile", "home"),
+            speed="600x",
+            output_directory=output,
+            timezone="UTC",
+            now=now,
+            next_day=date(2026, 8, 22),
+        )
+        lookups = 0
+        sleeps: list[float] = []
+
+        async def resolve(_automation):
+            nonlocal lookups
+            lookups += 1
+            if lookups == 1:
+                raise TimelapseError("console is rebooting")
+            return ResolvedAutomation(_connection(), (camera,))
+
+        async def export(_config, _camera, path) -> None:
+            path.write_bytes(_valid_mp4())
+
+        async def sleep(delay: float) -> None:
+            sleeps.append(delay)
+
+        engine = DailyAutomationEngine(
+            registry,
+            ExportJobCoordinator(),
+            resolve_connection=resolve,
+            exporter=export,
+            now=lambda: now,
+            sleep=sleep,
+            jitter=lambda _start, _end: 0,
+        )
+        assert await engine.run_due_once(automation.id)
+        assert lookups == 2
+        assert sleeps == [60]
+        assert registry.resolve(automation.id).status == "active"
         assert registry.resolve(automation.id).next_day == date(2026, 8, 23)
 
     asyncio.run(exercise())

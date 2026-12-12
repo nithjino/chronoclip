@@ -576,7 +576,14 @@ class WebState:
         registry = self._automation_registry
         with suppress(asyncio.CancelledError):
             while registry.contains(automation_id):
-                progressed = await self._automation_engine.run_due_once(automation_id)
+                try:
+                    progressed = await self._automation_engine.run_due_once(automation_id)
+                except Exception as exc:
+                    # Pause visibly instead of letting the task end while the automation still looks active.
+                    _LOGGER.exception("Daily Automation %s failed unexpectedly", automation_id)
+                    progressed = False
+                    with suppress(Exception):
+                        registry.pause(automation_id, f"Unexpected error: {exc}. Resume to try again.")
                 self._changed()
                 if progressed or not registry.contains(automation_id):
                     continue

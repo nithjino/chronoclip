@@ -264,38 +264,15 @@ def test_login_is_shared_and_reused_after_a_restart(monkeypatch: pytest.MonkeyPa
     assert logins == 1
 
 
-def test_export_and_thumbnail_slots_are_separate_per_console() -> None:
+def test_thumbnail_slots_are_shared_per_console() -> None:
     clients = ProtectClients()
     connection = parse_connection("https://protect.local")
 
-    slots = clients.slots(connection)
+    slots = clients.thumbnail_slots(connection)
 
-    assert slots is clients.slots(connection)
-    assert slots is not clients.slots(parse_connection("https://other.local"))
-    assert slots.exports is not slots.thumbnails
-    assert slots.exports._value == protect_module.EXPORT_SLOTS
-    assert slots.thumbnails._value == protect_module.THUMBNAIL_SLOTS
-
-
-def test_private_operation_authenticates_inside_its_slot() -> None:
-    slots = asyncio.Semaphore(1)
-
-    class FakeClient:
-        locked_during_login = False
-
-        async def ensure_authenticated(self) -> None:
-            self.locked_during_login = slots.locked()
-
-    client = FakeClient()
-
-    async def exercise() -> None:
-        async with protect_module.private_operation(slots, cast("ProtectApiClient", client), operation="test"):
-            assert slots.locked()
-
-    asyncio.run(exercise())
-
-    assert client.locked_during_login is True
-    assert slots.locked() is False
+    assert slots is clients.thumbnail_slots(connection)
+    assert slots is not clients.thumbnail_slots(parse_connection("https://other.local"))
+    assert slots._value == protect_module.THUMBNAIL_SLOTS
 
 
 def test_load_cameras_returns_sorted_detached_camera_info() -> None:
