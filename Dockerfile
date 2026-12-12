@@ -5,7 +5,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.30@sha256:93b61e21202b1dab861092748e46bbd6
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
-WORKDIR /build
+WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY timelapse ./timelapse
@@ -31,7 +31,7 @@ RUN apt-get update \
     && mkdir -p /data/exports \
     && chown -R "${TIMELAPSE_UID}:${TIMELAPSE_GID}" /data
 
-COPY --from=builder /build/.venv /app/.venv
+COPY --from=builder /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH"
 
