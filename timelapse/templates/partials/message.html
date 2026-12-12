@@ -1,5 +1,6 @@
+{% from "partials/icons.html" import icon %}
 <div class="toast toast-{{ kind }}" role="status">
-  <span aria-hidden="true">{% if kind == 'error' %}!{% else %}✓{% endif %}</span>
+  {{ icon('circle-alert' if kind == 'error' else 'check') }}
   <p>{{ message }}</p>
-  <button type="button" class="dismiss-toast" aria-label="Dismiss notification">×</button>
+  <button type="button" class="dismiss-toast" aria-label="Dismiss notification">{{ icon('x') }}</button>
 </div>
