@@ -1,9 +1,11 @@
+{% from "partials/icons.html" import icon %}
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
+    <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
     <meta name="description" content="Create and schedule UniFi Protect timelapse exports from your browser.">
     <title>TimeLapse Web</title>
     <link rel="icon" href="{{ url_for('static', path='/favicon.ico') }}" sizes="any">
@@ -14,17 +16,12 @@
   <body>
     <div class="page-shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="TimeLapse Dashboard">
-          <span class="brand-mark" aria-hidden="true">TL</span>
-          <span>
-            <strong>TimeLapse</strong>
-            <small>Protect Exporter</small>
-          </span>
-        </a>
+        {% set brand_url = '/' %}
+        {% include "partials/brand.html" %}
         <div class="topbar-actions">
           <div class="server-state" aria-live="polite">
             <span class="live-dot" id="live-dot"></span>
-            <span id="live-label">Connecting To Server</span>
+            <span id="live-label">Connecting to server</span>
           </div>
           <button
             class="info-button"
@@ -32,11 +29,11 @@
             id="server-info-button"
             aria-label="Show server information"
             aria-haspopup="dialog"
-          >i</button>
+          >{{ icon('info') }}</button>
           {% if authentication_enabled %}
             <form method="post" action="/logout" class="logout-form">
-              <span>{{ web_username }}</span>
-              <button type="submit">Log Out</button>
+              <span title="{{ web_username }}">{{ web_username }}</span>
+              <button type="submit">Log out</button>
             </form>
           {% endif %}
         </div>
@@ -44,12 +41,9 @@
 
       <dialog class="server-info-dialog" id="server-info-dialog" aria-labelledby="server-info-title">
         <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">TimeLapse Server</p>
-            <h2 id="server-info-title">Server Information</h2>
-          </div>
+          <h2 id="server-info-title">Server information</h2>
           <form method="dialog">
-            <button class="dialog-close" aria-label="Dismiss server information">×</button>
+            <button class="dialog-close" aria-label="Dismiss server information">{{ icon('x') }}</button>
           </form>
         </div>
         <div
@@ -58,18 +52,14 @@
           hx-trigger="load, every 30s"
           hx-swap="innerHTML"
         >
-          <span class="skeleton-line"></span>
-          <span class="skeleton-line short"></span>
+          <p class="server-info-row">Loading server information…</p>
         </div>
       </dialog>
 
       <dialog class="video-player-dialog" id="video-player-dialog" aria-labelledby="video-player-title">
         <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">Export Preview</p>
-            <h2 id="video-player-title">Play Export</h2>
-          </div>
-          <button class="dialog-close" id="video-player-close" type="button" aria-label="Close video player">×</button>
+          <h2 id="video-player-title">Play export</h2>
+          <button class="dialog-close" id="video-player-close" type="button" aria-label="Close video player">{{ icon('x') }}</button>
         </div>
         <div class="video-player-stage">
           <video id="export-video-player" controls playsinline preload="metadata"></video>
@@ -81,21 +71,19 @@
 
         <div class="workspace-grid">
           <section class="panel export-panel" aria-labelledby="new-export-title">
-            <div class="panel-heading">
-              <h2 id="new-export-title">New Export</h2>
-            </div>
-
+            <h1 id="new-export-title">New export</h1>
             <form id="export-form">
-              <fieldset class="form-section camera-section">
+              <section class="form-section" aria-labelledby="cameras-title">
                 <div class="field-heading">
-                  <legend>Choose Cameras</legend>
+                  <h2 id="cameras-title">Cameras</h2>
+                  <span id="selection-count" aria-live="polite">0 selected</span>
                   <button
                     class="text-button"
                     type="button"
                     hx-get="/partials/cameras?refresh=true"
                     hx-target="#camera-picker"
-                    hx-indicator="#camera-loader"
-                  >Refresh</button>
+                    hx-disabled-elt="this"
+                  >{{ icon('refresh-cw') }} Refresh</button>
                 </div>
                 <div
                   id="camera-picker"
@@ -104,44 +92,40 @@
                   hx-trigger="load"
                   hx-swap="innerHTML"
                 >
-                  <div class="loading-block" id="camera-loader">
+                  <div class="loading-block">
                     <span class="spinner" aria-hidden="true"></span>
-                    Discovering Cameras…
+                    Finding cameras…
                   </div>
                 </div>
-              </fieldset>
+              </section>
 
-              <fieldset class="form-section range-section">
-                <legend>Choose A Range</legend>
-                <div class="segmented-control" role="radiogroup" aria-label="Export range type">
-                  <label>
-                    <input type="radio" name="range_mode" value="full-day" checked>
-                    <span>Full Day</span>
+              <section class="form-section" aria-labelledby="range-title">
+                <div class="field-heading">
+                  <h2 id="range-title">Time range</h2>
+                  <div class="segmented-control" role="radiogroup" aria-label="Export range type">
+                    <label>
+                      <input type="radio" name="range_mode" value="full-day" checked>
+                      <span>Full day</span>
+                    </label>
+                    <label>
+                      <input type="radio" name="range_mode" value="exact">
+                      <span>Exact range</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div id="full-day-fields" class="range-fields">
+                  <label class="field">
+                    <span>Start · midnight</span>
+                    <input id="full-day-start-date" type="date" name="day" value="{{ yesterday }}" max="{{ now_local[:10] }}">
                   </label>
-                  <label>
-                    <input type="radio" name="range_mode" value="exact">
-                    <span>Exact Range</span>
+                  <label class="field">
+                    <span>End · midnight</span>
+                    <input id="full-day-end-date" type="date" value="{{ today }}" disabled>
                   </label>
                 </div>
 
-                <div id="full-day-fields" class="range-fields two-column">
-                  <label class="field">
-                    <span>Start</span>
-                    <span class="date-time-inputs">
-                      <input id="full-day-start-date" type="date" name="day" value="{{ yesterday }}" max="{{ now_local[:10] }}" aria-label="Full Day start date">
-                      <input type="time" value="00:00" disabled aria-label="Full Day start time, locked at midnight">
-                    </span>
-                  </label>
-                  <label class="field">
-                    <span>End</span>
-                    <span class="date-time-inputs">
-                      <input id="full-day-end-date" type="date" value="{{ today }}" disabled aria-label="Full Day end date, set automatically">
-                      <input type="time" value="00:00" disabled aria-label="Full Day end time, locked at midnight">
-                    </span>
-                  </label>
-                </div>
-
-                <div id="exact-fields" class="range-fields two-column" hidden>
+                <div id="exact-fields" class="range-fields" hidden>
                   <label class="field">
                     <span>Start</span>
                     <input type="datetime-local" name="start" value="{{ day_ago_local }}">
@@ -151,14 +135,11 @@
                     <input type="datetime-local" name="end" value="{{ now_local }}">
                   </label>
                 </div>
-                <p class="field-note">Times are interpreted in the server’s {{ timezone_name }} timezone.</p>
-              </fieldset>
+                <p class="field-note">{{ icon('clock-3') }} Server time · {{ timezone_name }}</p>
+              </section>
 
-              <section class="form-section compact-section" aria-labelledby="timelapse-speed-title">
-                <div class="compact-heading">
-                  <h3 id="timelapse-speed-title">Timelapse Speed</h3>
-                  <p>Choose how quickly the exported video should play.</p>
-                </div>
+              <section class="form-section" aria-labelledby="timelapse-speed-title">
+                <h2 id="timelapse-speed-title">Playback speed</h2>
                 <div class="speed-row" role="radiogroup" aria-labelledby="timelapse-speed-title">
                   {% for speed in speeds %}
                     <label class="speed-option">
@@ -169,51 +150,41 @@
                 </div>
               </section>
 
-              <div class="preview-section">
+              <section class="form-section preview-section" aria-labelledby="preview-title">
                 <div class="field-heading">
-                  <div>
-                    <h3>Camera Preview</h3>
-                    <p>Choose which selected camera to check at the start and end of the export.</p>
-                  </div>
-                  <div class="preview-actions">
-                    <label class="preview-camera-field" for="preview-camera">
-                      <span>Preview Camera</span>
-                      <select id="preview-camera" disabled>
-                        <option value="">Select A Camera</option>
-                      </select>
-                    </label>
-                    <button class="text-button" type="button" id="load-previews">Load Previews</button>
-                  </div>
+                  <h2 id="preview-title">Frame preview</h2>
+                  <select id="preview-camera" aria-label="Preview camera" disabled>
+                    <option value="">Select a camera</option>
+                  </select>
+                  <button class="secondary-button" type="button" id="load-previews" disabled>Load frames</button>
                 </div>
-                <div class="preview-grid">
-                  <figure class="preview-card" data-boundary="start">
-                    <div class="preview-frame"><span>Select A Camera</span></div>
-                    <figcaption>Start Frame</figcaption>
-                  </figure>
-                  <figure class="preview-card" data-boundary="end">
-                    <div class="preview-frame"><span>Select A Camera</span></div>
-                    <figcaption>End Frame</figcaption>
-                  </figure>
+                <div class="preview-grid" hidden aria-live="polite">
+                  {% for boundary in ['start', 'end'] %}
+                    <figure class="preview-card" data-boundary="{{ boundary }}">
+                      <div class="preview-frame"></div>
+                      <figcaption>{{ boundary | capitalize }} <span></span></figcaption>
+                    </figure>
+                  {% endfor %}
                 </div>
-              </div>
+              </section>
 
-              <div class="form-actions">
-                <label class="field automation-name-field" for="automation-name">
-                  <span>Automation Name</span>
-                  <input id="automation-name" name="automation_name" type="text" maxlength="120" placeholder="Front doors" />
+              <button
+                class="primary-button"
+                type="button"
+                hx-post="/actions/export"
+                hx-include="closest form"
+                hx-target="#notifications"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this"
+              >
+                {{ icon('film') }} Start export
+              </button>
+
+              <div class="automation-actions">
+                <label class="field" for="automation-name">
+                  <span>Automation name</span>
+                  <input id="automation-name" name="automation_name" type="text" maxlength="120" placeholder="Front doors">
                 </label>
-                <button
-                  class="primary-button"
-                  type="button"
-                  hx-post="/actions/export"
-                  hx-include="closest form"
-                  hx-target="#notifications"
-                  hx-swap="innerHTML"
-                  hx-disabled-elt="this"
-                >
-                  <span>Start Export</span>
-                  <span aria-hidden="true">→</span>
-                </button>
                 <button
                   class="secondary-button"
                   type="button"
@@ -222,42 +193,36 @@
                   hx-target="#notifications"
                   hx-swap="innerHTML"
                   hx-disabled-elt="this"
-                >Create Daily Automation</button>
+                >{{ icon('calendar-days') }} Create daily automation</button>
               </div>
             </form>
           </section>
 
           <div class="activity-column">
             <section class="panel" aria-labelledby="exports-title">
-              <div class="panel-heading">
-                <div>
-                  <h2 id="exports-title">Export Activity</h2>
-                </div>
-                <span class="selection-count" id="selection-count">0 Selected</span>
-              </div>
+              <h2 id="exports-title">Export activity</h2>
               <div
                 id="jobs-list"
+                tabindex="0"
+                role="region"
+                aria-labelledby="exports-title"
                 hx-get="/partials/jobs"
                 hx-trigger="load, stateChanged from:body, every 10s"
                 hx-swap="innerHTML"
               >
-                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading Jobs…</div>
+                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading exports…</div>
               </div>
             </section>
 
             <section class="panel" aria-labelledby="automations-title">
-              <div class="panel-heading">
-                <div>
-                  <h2 id="automations-title">Daily Automations</h2>
-                </div>
-              </div>
+              <h2 id="automations-title">Daily automations</h2>
               <div
                 id="automations-list"
                 hx-get="/partials/automations"
                 hx-trigger="load, stateChanged from:body, every 30s"
                 hx-swap="innerHTML"
               >
-                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading Daily Automations…</div>
+                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading daily automations…</div>
               </div>
             </section>
           </div>
@@ -265,7 +230,7 @@
       </main>
 
       <footer>
-        <span>TimeLapse runs on your machine. Protect credentials never leave the server.</span>
+        <span>{{ icon('lock-keyhole') }} TimeLapse runs locally. Protect credentials stay on this server.</span>
       </footer>
     </div>
   </body>

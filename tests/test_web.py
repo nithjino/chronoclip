@@ -182,7 +182,7 @@ def test_login_session_protects_ui_but_not_health(tmp_path: Path) -> None:
     assert "SameSite=strict" in signed_in.headers["set-cookie"]
     assert "web-secret" not in signed_in.headers["set-cookie"]
     assert allowed.status_code == 200
-    assert "Log Out" in allowed.text
+    assert "Log out" in allowed.text
     assert allowed.headers["x-frame-options"] == "DENY"
     assert "default-src 'self'" in allowed.headers["content-security-policy"]
     assert signed_out.status_code == 303
@@ -300,7 +300,7 @@ def test_camera_export_thumbnail_and_download_flow(tmp_path: Path) -> None:
     assert created.headers["hx-trigger"] == "stateChanged"
     assert len(state.jobs) == 2
     assert "Ready" in jobs_html
-    assert "Older Exports" not in jobs_html
+    assert "Older exports" not in jobs_html
     assert preview.content == b"jpeg-data"
     assert preview.headers["x-timelapse-thumbnail-source"] == "exact"
     assert download.status_code == 200
@@ -349,10 +349,11 @@ def test_job_list_shows_size_and_playback_for_each_status(
     state.jobs[job.id] = job
 
     with _client(app) as client:
-        job_card = client.get("/partials/jobs").text.split("Older Exports")[0]
+        job_card = client.get("/partials/jobs").text.split("Older exports")[0]
         playback = client.get(f"/exports/{job.id}/play")
 
     assert playback.status_code == play_status
+    assert "Jul 20, 2026 · 08:00\u201310:00 · 120x" in job_card
     assert ("data-video-url" in job_card) is (status == "completed")
     if file_size is None:
         assert "job-file-size" not in job_card
@@ -376,9 +377,10 @@ def test_full_day_web_export_uses_date_only_filename(tmp_path: Path) -> None:
                 "speed": "600x",
             },
         )
-        _wait_for_completed_jobs(client, state)
+        jobs_html = _wait_for_completed_jobs(client, state)
 
     job = next(iter(state.jobs.values()))
+    assert "Jul 20, 2026 · 00:00 \u2013 Jul 21, 2026 · 00:00 · 600x" in jobs_html
     assert created.status_code == 200
     assert job.full_day is True
     assert job.start == datetime(2026, 7, 20, tzinfo=timezone)
@@ -419,7 +421,7 @@ def test_dashboard_range_and_preview_use_configured_timezone(tmp_path: Path) -> 
         preview = client.get("/api/thumbnails/camera-1", params={"timestamp": "2026-07-20T00:00:00"})
 
     job = next(iter(state.jobs.values()))
-    assert "Times are interpreted in the server\u2019s America/New_York timezone." in dashboard.text
+    assert "Server time · America/New_York" in dashboard.text
     assert created.status_code == 200
     assert preview.status_code == 200
     assert job.start == datetime(2026, 7, 20, tzinfo=timezone)
@@ -577,8 +579,8 @@ def test_incomplete_connection_does_not_render_secrets(tmp_path: Path) -> None:
         cameras = client.get("/partials/cameras")
 
     assert status.status_code == 200
-    assert "Server Healthy" in status.text
-    assert "Configuration Needed" in status.text
+    assert "Server healthy" in status.text
+    assert "Configuration needed" in status.text
     assert "UNIFI_PROTECT_URL" in status.text
     assert "Server configuration is incomplete" in cameras.text
     assert "sensitive-integration-token" not in status.text + cameras.text
@@ -608,7 +610,7 @@ def test_server_status_reports_host_storage_and_low_capacity(
         status = client.get("/partials/status")
 
     assert status.status_code == 200
-    assert "<strong>Host Storage</strong>" in status.text
+    assert "<strong>Host storage</strong>" in status.text
     assert f'data-storage-low="{storage_low}"' in status.text
     assert f"{free_bytes} bytes free of 1000 bytes ({expected_percent}% available)" in " ".join(status.text.split())
 
@@ -1007,10 +1009,10 @@ def test_paused_automation_is_visible_as_needing_attention(tmp_path: Path) -> No
         response = client.get("/partials/automations")
 
     assert response.status_code == 200
-    assert "Needs Attention" in response.text
+    assert "Needs attention" in response.text
     assert ">Resume</button>" in response.text
     assert "Paused after 5 failed attempts" in response.text
-    assert "Last Completed Day: Not Run Yet" in response.text
+    assert "Last processed day · None yet" in response.text
 
 
 def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact(tmp_path: Path) -> None:
@@ -1104,7 +1106,7 @@ def test_older_exports_can_be_listed_played_and_deleted(tmp_path: Path) -> None:
         repeated = client.delete("/actions/files/timelapse_old_day.mp4")
         emptied = client.get("/partials/jobs").text
 
-    assert "Older Exports" in listing
+    assert "Older exports" in listing
     assert "timelapse_old_day.mp4" in listing
     assert "._timelapse" not in listing
     assert download.status_code == 200
@@ -1117,7 +1119,7 @@ def test_older_exports_can_be_listed_played_and_deleted(tmp_path: Path) -> None:
     assert not video.exists()
     assert metadata.exists()
     assert repeated.status_code == 404
-    assert "No Exports Yet" in emptied
+    assert "No exports yet" in emptied
 
 
 def test_older_export_routes_require_a_web_session(tmp_path: Path) -> None:
