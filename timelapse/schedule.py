@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from timelapse import TimelapseError
 from timelapse.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
@@ -163,19 +164,25 @@ class DailyAutomationEngine:
             automation = self.registry.resolve(automation_id)
             if automation.status != "active":
                 return False
-            jobs = await self._submit_day(automation, day)
-            if jobs is None:
-                return False
-            await self.coordinator.wait(jobs)
+            try:
+                jobs = await self._submit_day(automation, day)
+            except RegistryError:
+                raise
+            except TimelapseError as exc:
+                error = f"Could not reach UniFi Protect: {exc}"
+            else:
+                if jobs is None:
+                    return False
+                await self.coordinator.wait(jobs)
 
-            if not self.registry.contains(automation_id):
-                return False
-            failures = [job for job in jobs if job.status != "completed" or not validate_mp4(job.output)]
-            if not failures:
-                self.registry.record_success(automation_id, day, advance_day=advance_day)
-                return True
-            error = "; ".join(f"{job.spec.camera_name}: {job.error or job.status}" for job in failures)
-            error = f"{len(failures)} Export Job(s) failed: {error}"
+                if not self.registry.contains(automation_id):
+                    return False
+                failures = [job for job in jobs if job.status != "completed" or not validate_mp4(job.output)]
+                if not failures:
+                    self.registry.record_success(automation_id, day, advance_day=advance_day)
+                    return True
+                error = "; ".join(f"{job.spec.camera_name}: {job.error or job.status}" for job in failures)
+                error = f"{len(failures)} Export Job(s) failed: {error}"
             if attempt >= BATCH_MAX_ATTEMPTS:
                 self.registry.pause(automation_id, f"{error} Paused after {BATCH_MAX_ATTEMPTS} attempts.")
                 return False
@@ -248,6 +255,8 @@ class DailyAutomationEngine:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            if isinstance(exc, TimelapseError) and not isinstance(exc, RegistryError):
+                raise  # Protect is unreachable or busy: the caller retries it like a failed export
             self.registry.pause(
                 automation.id,
                 f"Connection reference {automation.connection.kind}:{automation.connection.value} "

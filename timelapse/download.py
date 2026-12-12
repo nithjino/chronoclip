@@ -14,6 +14,8 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
+from aiohttp import ClientTimeout
+
 from timelapse import TimelapseError
 from timelapse.config import SPEED_TO_FPS, Config
 from timelapse.protect import CameraInfo, ProtectConnection, camera_id, camera_name, rate_limit_error
@@ -39,6 +41,8 @@ MAX_CAMERA_FILENAME_CHARACTERS = 48
 CAMERA_ID_DIGEST_CHARACTERS = 12
 STORAGE_SAFETY_RESERVE_BYTES = 1024 * MEBIBYTE
 STORAGE_SAFETY_RESERVE_PERCENT = 5
+# shortcut: a guess, not measured on a console; raise it if long exports fail before the first byte
+EXPORT_READ_TIMEOUT = ClientTimeout(sock_read=600)
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -112,14 +116,14 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
         params.update(type="timelapse", fps=str(timelapse_fps))
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    # The caller owns the whole-operation deadline, so this request has none.
+    # The caller owns the whole-operation deadline; this only ends a connection that goes silent.
     response = await client.request(
         "get",
         connection.export_path,
         require_auth=True,
         auto_close=False,
         params=params,
-        timeout=0,
+        timeout=EXPORT_READ_TIMEOUT,
     )
     total_header = response.headers.get("Content-Length")
     total_bytes = int(total_header) if total_header and total_header.isdigit() else None
@@ -182,6 +186,9 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
         temp_output.replace(output)
         _LOGGER.info("Export finalized: output=%s, size=%s", output, format_bytes(downloaded))
         _emit_progress(progress_callback, downloaded, total_bytes, download_started_at, monotonic())
+    except TimeoutError as exc:  # also an OSError, so it must come first
+        message = f"UniFi Protect stopped sending the export for {EXPORT_READ_TIMEOUT.sock_read:.0f} seconds"
+        raise TimelapseError(message) from exc
     except OSError as exc:
         message = f"could not write {output}: {exc}"
         raise TimelapseError(message) from exc

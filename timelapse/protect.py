@@ -7,8 +7,7 @@ import hashlib
 import logging
 import os
 import random
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Self
@@ -21,15 +20,12 @@ from uiprotect.exceptions import NvrError
 from timelapse import ProtectRateLimitError, TimelapseError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
-
     from aiohttp import ClientResponse
     from uiprotect.data import PublicCamera
 
     from timelapse.config import ConnectionSettings
 
 CLIENT_CLOSE_TIMEOUT_SECONDS = 5.0
-EXPORT_SLOTS = 2
 THUMBNAIL_SLOTS = 2
 PROTECT_RETRY_ATTEMPTS = 3
 RETRY_BASE_DELAY_SECONDS = 1.0
@@ -68,14 +64,6 @@ class _ClientKey:
     password_digest: str
     token_digest: str
     verify_ssl: bool
-
-
-@dataclass
-class ConsoleSlots:
-    """Private-operation limits for one console; thumbnails never wait behind exports."""
-
-    exports: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(EXPORT_SLOTS))
-    thumbnails: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(THUMBNAIL_SLOTS))
 
 
 class _RetryingProtectApiClient(ProtectApiClient):
@@ -209,12 +197,12 @@ def create_client(config: ConnectionSettings, connection: ProtectConnection) -> 
 
 
 class ProtectClients:
-    """Own one client per credential set, and per-console slots, until closed."""
+    """Own one client per credential set, and per-console thumbnail slots, until closed."""
 
     def __init__(self) -> None:
         """Start empty; clients are created by the first operation that needs them."""
         self._clients: dict[_ClientKey, ProtectApiClient] = {}
-        self._slots: dict[tuple[str, int], ConsoleSlots] = {}
+        self._thumbnail_slots: dict[tuple[str, int], asyncio.Semaphore] = {}
 
     async def __aenter__(self) -> Self:
         """Enter a scope that closes every client on exit."""
@@ -232,36 +220,16 @@ class ProtectClients:
             client = self._clients[key] = create_client(config, connection)
         return client
 
-    def slots(self, connection: ProtectConnection) -> ConsoleSlots:
-        """Return the private-operation limits for one console."""
-        return self._slots.setdefault((connection.host, connection.port), ConsoleSlots())
+    def thumbnail_slots(self, connection: ProtectConnection) -> asyncio.Semaphore:
+        """Return the thumbnail limit for one console; exports are limited by the job coordinator."""
+        return self._thumbnail_slots.setdefault((connection.host, connection.port), asyncio.Semaphore(THUMBNAIL_SLOTS))
 
     async def close(self) -> None:
         """Close all clients; a later operation starts fresh ones."""
         clients = tuple(self._clients.values())
         self._clients.clear()
-        self._slots.clear()
+        self._thumbnail_slots.clear()
         await asyncio.gather(*(_close_client(client) for client in clients), return_exceptions=True)
-
-
-@asynccontextmanager
-async def private_operation(
-    slots: asyncio.Semaphore,
-    client: ProtectApiClient,
-    *,
-    operation: str,
-) -> AsyncIterator[None]:
-    """Hold one slot and authenticate before private media work starts."""
-    async with slots:
-        try:
-            await client.ensure_authenticated()
-        except NvrError as exc:
-            if _is_http_429(exc):
-                retry_after = getattr(client, "rate_limit_retry_after", None)
-                raise rate_limit_error(retry_after) from exc
-            raise
-        _LOGGER.debug("Protect private-operation slot acquired for %s", operation)
-        yield
 
 
 async def load_cameras(client: ProtectApiClient) -> list[CameraInfo]:

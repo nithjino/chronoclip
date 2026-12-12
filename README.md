@@ -166,9 +166,9 @@ Keep the web app on a trusted LAN, behind a VPN, or behind an HTTPS reverse prox
 | `TIMELAPSE_OUTPUT` | Generated filename | Output file or daily output directory |
 | `TIMELAPSE_REQUEST_TIMEOUT_SECONDS` | `0` | Whole-operation timeout; `0` disables it |
 | `TIMELAPSE_MAX_DOWNLOAD_MIB` | `10240` | Maximum export size; `0` disables it |
-| `TIMELAPSE_MAX_ACTIVE_EXPORTS` | `4` | Concurrent exports in the CLI automation runner |
+| `TIMELAPSE_MAX_ACTIVE_EXPORTS` | `2` | Concurrent exports in the CLI automation runner |
 | `TIMELAPSE_WEB_SESSION_HOURS` | `168` | Web session length |
-| `TIMELAPSE_WEB_MAX_ACTIVE_EXPORTS` | `4` | Concurrent web exports |
+| `TIMELAPSE_WEB_MAX_ACTIVE_EXPORTS` | `2` | Concurrent web exports |
 | `TIMELAPSE_WEB_MAX_QUEUED_EXPORTS` | `20` | Queued web exports |
 | `TIMELAPSE_WEB_STORAGE_QUOTA_MIB` | `102400` | Total web export storage |
 | `TIMELAPSE_WEB_RETENTION_DAYS` | `0` | Permanently delete exports older than this many days; `0` keeps everything |
