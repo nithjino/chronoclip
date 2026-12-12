@@ -893,10 +893,15 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
         stopped = client.post(f"/actions/automations/{automation.id}/stop")
         assert stopped.status_code == 200
         assert state.automations[automation.id].status == "stopped"
+        listing = client.get("/partials/automations").text
+        assert ">Start</button>" in listing
+        assert ">Stop</button>" not in listing
+        assert "#message-region" not in listing
         resumed = client.post(f"/actions/automations/{automation.id}/resume")
         assert resumed.status_code == 200
         assert state.automations[automation.id].status == "active"
         assert state.automations[automation.id].consecutive_failures == 0
+        assert ">Stop</button>" in client.get("/partials/automations").text
 
         stored = json.loads((state.settings.data_dir / "web-automations.json").read_text(encoding="utf-8"))
         assert stored["automations"][0]["status"] == "active"
