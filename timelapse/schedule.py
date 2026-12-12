@@ -181,7 +181,11 @@ class DailyAutomationEngine:
                 if not failures:
                     self.registry.record_success(automation_id, day, advance_day=advance_day)
                     return True
-                error = "; ".join(f"{job.spec.camera_name}: {job.error or job.status}" for job in failures)
+                error = "; ".join(
+                    f"{job.spec.camera_name}: "
+                    + (job.error or ("saved file is not a valid MP4" if job.status == "completed" else job.status))
+                    for job in failures
+                )
                 error = f"{len(failures)} Export Job(s) failed: {error}"
             if attempt >= BATCH_MAX_ATTEMPTS:
                 self.registry.pause(automation_id, f"{error} Paused after {BATCH_MAX_ATTEMPTS} attempts.")

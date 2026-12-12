@@ -1,20 +1,23 @@
 {% if camera_error %}
-  <div class="inline-error">
-    <strong>Could Not Load Cameras</strong>
-    <span>{{ camera_error }}</span>
+  <div class="inline-error" role="alert">
+    <div>
+      <strong>Could not load cameras</strong>
+      <p>{{ camera_error }}</p>
+    </div>
   </div>
 {% elif not cameras %}
-  <div class="empty-inline">No cameras are available to this Integration API token.</div>
+  <p class="empty-state">No cameras are available to this Integration API token</p>
 {% else %}
   <div class="camera-grid">
     {% for camera in cameras %}
       <label class="camera-option">
         <input type="checkbox" name="camera_ids" value="{{ camera.id }}" data-camera-name="{{ camera.name }}">
-        <span class="camera-check" aria-hidden="true">✓</span>
-        <span class="camera-glyph" aria-hidden="true"><i></i></span>
         <span class="camera-copy">
           <strong>{{ camera.name }}</strong>
-          <small>{{ camera.model or 'Protect camera' }} · {{ camera.state or 'Status unknown' }}</small>
+          <small>
+            {% if camera.model and camera.model | lower != 'camera' %}{{ camera.model }} · {% endif %}
+            {{ (camera.state or 'Status unknown') | replace('_', ' ') | capitalize }}
+          </small>
         </span>
       </label>
     {% endfor %}
