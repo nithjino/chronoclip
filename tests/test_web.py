@@ -940,6 +940,56 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
         assert automation.id not in state.automations
 
 
+def test_web_automation_edit_keeps_progress_and_offline_cameras(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    state.settings.data_dir.mkdir(parents=True)
+    state.settings.output_dir.mkdir(parents=True)
+    state._automation_registry.load()
+    connection = ConnectionReference("web-environment", "default")
+    add = partial(
+        state._automation_registry.add,
+        connection=connection,
+        output_directory=state.settings.output_dir,
+        timezone="UTC",
+        next_day=state.settings.now().date(),
+    )
+    automation = add(
+        name="Front Door",
+        cameras=(AutomationCamera("camera-1", "Front Door"), AutomationCamera("camera-gone", "Old Porch")),
+        speed="600x",
+    )
+    add(name="Garage", cameras=(AutomationCamera("camera-2", "Back Yard"),), speed="120x")
+
+    with _client(app) as client:
+        form = client.get(f"/partials/automations/{automation.id}/edit").text
+        assert 'value="Front Door"' in form
+        assert 'value="camera-1" checked' in form
+        assert 'value="camera-gone" checked' in form
+        assert 'value="camera-2">' in form
+        assert f'hx-get="/partials/automations/{automation.id}/edit"' in client.get("/partials/automations").text
+
+        edit_url = f"/actions/automations/{automation.id}/edit"
+        no_cameras = client.post(edit_url, data={"automation_name": "Front Door"})
+        assert no_cameras.status_code == 400
+        assert client.post(edit_url, data={"automation_name": "Garage", "camera_ids": ["camera-1"]}).status_code == 400
+        unknown = client.get("/partials/automations/unknown-automation/edit")
+        assert unknown.status_code == 404
+        assert unknown.headers["HX-Retarget"] == "#notifications"
+
+        edited = client.post(
+            edit_url,
+            data={"automation_name": "Porch and yard", "camera_ids": ["camera-gone", "camera-2", "camera-unknown"]},
+        )
+        assert edited.status_code == 200
+        updated = state.automations[automation.id]
+        assert updated.name == "Porch and yard"
+        assert [camera.id for camera in updated.cameras] == ["camera-gone", "camera-2"]
+        assert updated.cameras[0].name == "Old Porch"
+        assert (updated.next_day, updated.last_completed_day) == (automation.next_day, automation.last_completed_day)
+        stored = json.loads((state.settings.data_dir / "web-automations.json").read_text(encoding="utf-8"))
+        assert "Porch and yard" in {item["name"] for item in stored["automations"]}
+
+
 def test_daily_artifact_can_be_downloaded_played_and_deleted_after_restart(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
 

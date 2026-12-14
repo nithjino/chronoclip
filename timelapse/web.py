@@ -49,6 +49,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = PACKAGE_DIR / "templates"
 STATIC_DIR = PACKAGE_DIR / "static"
 APP_CSS_VERSION = hashlib.sha256((STATIC_DIR / "app.css").read_bytes()).hexdigest()[:12]
+APP_JS_VERSION = hashlib.sha256((STATIC_DIR / "app.js").read_bytes()).hexdigest()[:12]
 SSE_KEEPALIVE_TICKS = 30
 GRACEFUL_SHUTDOWN_SECONDS = 1
 SECONDS_PER_HOUR = 60 * 60
@@ -399,6 +400,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     templates.env.filters["next_run"] = lambda schedule: _schedule_next_run(schedule, configured_settings)
     templates.env.globals["timelapse_version"] = __version__
     templates.env.globals["app_css_version"] = APP_CSS_VERSION
+    templates.env.globals["app_js_version"] = APP_JS_VERSION
 
     @application.middleware("http")
     async def identify_and_log_requests(
@@ -681,6 +683,29 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=400)
         return message_response(request, "Export queued again.")
+
+    @application.get("/partials/automations/{automation_id}/edit", response_class=HTMLResponse)
+    async def edit_automation_form(request: Request, automation_id: SCHEDULE_ID) -> Response:
+        automation = web_state.automations.get(automation_id)
+        if automation is None:
+            response = message_response(request, "Daily Automation not found.", kind="error", status_code=404)
+            response.headers["HX-Retarget"] = "#notifications"
+            return response
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/automation_edit.html",
+            context={"automation": automation, "cameras": await web_state.editable_cameras(automation)},
+        )
+
+    @application.post("/actions/automations/{automation_id}/edit", response_class=HTMLResponse)
+    async def edit_automation(request: Request, automation_id: SCHEDULE_ID) -> Response:
+        try:
+            form = await request.form()
+            name = _required_form_value(form, "automation_name", "Automation name")
+            await web_state.edit_automation(automation_id, name, _form_values(form, "camera_ids"))
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=400)
+        return message_response(request, "Daily Automation updated.")
 
     @application.post("/actions/automations/{automation_id}/resume", response_class=HTMLResponse)
     async def resume_automation(request: Request, automation_id: SCHEDULE_ID) -> Response:

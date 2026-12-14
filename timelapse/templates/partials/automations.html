@@ -40,6 +40,16 @@
               hx-disabled-elt="this"
             >Stop</button>
           {% endif %}
+          {% if automation.status != 'removing' %}
+            <button
+              class="small-button"
+              type="button"
+              hx-get="/partials/automations/{{ automation.id }}/edit"
+              hx-target="#automation-edit-content"
+              hx-swap="innerHTML"
+              hx-disabled-elt="this"
+            >Edit</button>
+          {% endif %}
           <button
             class="small-button danger"
             type="button"

@@ -30,7 +30,7 @@ A small, local, self-hosted exporter built on Protect's own export and thumbnail
 
 ## Capabilities and Constraints
 
-- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations (start, stop, resume, re-export), and a server information dialog.
+- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations (start, stop, resume, edit, re-export), and a server information dialog.
 - CLI: one-off exports, `timelapse automation` commands, and connection profiles in the OS credential store.
 - Stack: FastAPI with Jinja templates, htmx, and one hand-written `app.css` and `app.js`. No frontend build step.
 - Terms from `CONTEXT.md`: **Daily Automation**, **Export Job**, **Export Artifact**, **Processed Day**. Avoid "schedule", "download" or "output file" for these.

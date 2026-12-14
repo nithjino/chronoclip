@@ -11,7 +11,7 @@
     <link rel="icon" href="{{ url_for('static', path='/favicon.ico') }}" sizes="any">
     <link rel="stylesheet" href="{{ url_for('static', path='/app.css') }}?v={{ app_css_version }}">
     <script src="{{ url_for('static', path='/htmx.min.js') }}" defer></script>
-    <script src="{{ url_for('static', path='/app.js') }}" defer></script>
+    <script src="{{ url_for('static', path='/app.js') }}?v={{ app_js_version }}" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -64,6 +64,10 @@
         <div class="video-player-stage">
           <video id="export-video-player" controls playsinline preload="metadata"></video>
         </div>
+      </dialog>
+
+      <dialog class="automation-edit-dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">
+        <div id="automation-edit-content"></div>
       </dialog>
 
       <main>
