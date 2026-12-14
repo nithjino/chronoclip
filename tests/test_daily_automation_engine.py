@@ -4,7 +4,7 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 from timelapse import TimelapseError
-from timelapse.automation_registry import AutomationCamera, AutomationRegistry, ConnectionReference
+from timelapse.automation_registry import AutomationCamera, AutomationRegistry
 from timelapse.config import ConnectionSettings
 from timelapse.jobs import ExportJobCoordinator, ExportJobSpec
 from timelapse.protect import CameraInfo
@@ -41,7 +41,6 @@ def test_engine_retries_only_missing_camera_and_advances_after_all_artifacts_val
         automation = registry.add(
             name="Home",
             cameras=tuple(AutomationCamera(item.id, item.name) for item in cameras),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",
@@ -92,7 +91,6 @@ def test_unreachable_console_is_retried_like_a_failed_export(tmp_path) -> None:
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",
@@ -144,7 +142,6 @@ def test_invalid_mp4_failure_names_the_cause_not_the_job_status(tmp_path) -> Non
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",
@@ -193,7 +190,6 @@ def test_missing_camera_pauses_without_consuming_an_attempt(tmp_path) -> None:
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera("missing", "Missing Camera"),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",
@@ -233,7 +229,6 @@ def test_stop_before_batch_submission_starts_no_work(tmp_path) -> None:
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",
@@ -273,7 +268,6 @@ def test_interrupted_day_reruns_only_the_missing_artifact(tmp_path) -> None:
         automation = registry.add(
             name="Home",
             cameras=tuple(AutomationCamera(item.id, item.name) for item in cameras),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=tmp_path,
             timezone="UTC",
@@ -313,7 +307,6 @@ def test_restart_honours_the_saved_retry_time_and_attempt_count(tmp_path) -> Non
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=tmp_path,
             timezone="UTC",
@@ -346,7 +339,7 @@ def test_restart_honours_the_saved_retry_time_and_attempt_count(tmp_path) -> Non
     asyncio.run(exercise())
 
 
-def test_stored_policy_controls_speed_dst_and_reexport(tmp_path) -> None:
+def test_stored_policy_controls_speed_and_dst_day_length(tmp_path) -> None:
     async def exercise() -> None:
         now = datetime(2026, 3, 9, 12, tzinfo=UTC)
         camera = CameraInfo("camera-1", "Front", None, None)
@@ -355,7 +348,6 @@ def test_stored_policy_controls_speed_dst_and_reexport(tmp_path) -> None:
         automation = registry.add(
             name="DST",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="120x",
             output_directory=tmp_path,
             timezone="America/New_York",
@@ -374,7 +366,7 @@ def test_stored_policy_controls_speed_dst_and_reexport(tmp_path) -> None:
             assert config.start.isoformat() == "2026-03-08T00:00:00-05:00"
             assert config.end.isoformat() == "2026-03-09T00:00:00-04:00"
             assert config.end.astimezone(UTC) - config.start.astimezone(UTC) == timedelta(hours=23)
-            assert config.full_day and config.output is None
+            assert config.full_day
             for field in (
                 "instance_url",
                 "token",
@@ -395,9 +387,7 @@ def test_stored_policy_controls_speed_dst_and_reexport(tmp_path) -> None:
             now=lambda: now,
         )
         assert await engine.run_due_once(automation.id)
-        exports[0][1].unlink()
-        assert await engine.reexport(automation.id, date(2026, 3, 8))
-        assert len(exports) == 2
+        assert len(exports) == 1
         assert registry.resolve(automation.id).next_day == date(2026, 3, 9)
 
     asyncio.run(exercise())
@@ -412,7 +402,6 @@ def test_manual_claim_safety_pauses_daily_batch_without_running_it(tmp_path) -> 
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=tmp_path,
             timezone="UTC",
@@ -456,7 +445,6 @@ def test_engine_pauses_before_exporting_when_storage_is_full(tmp_path) -> None:
         automation = registry.add(
             name="Home",
             cameras=(AutomationCamera(camera.id, camera.name),),
-            connection=ConnectionReference("python-profile", "home"),
             speed="600x",
             output_directory=output,
             timezone="UTC",

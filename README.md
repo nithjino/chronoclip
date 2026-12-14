@@ -1,6 +1,6 @@
 # UniFi Protect TimeLapse
 
-Export UniFi Protect recordings as MP4 timelapses from the CLI or a local web dashboard.
+Export UniFi Protect recordings as MP4 timelapses from a local web dashboard.
 
 ![TimeLapse web dashboard](docs/screenshots/web-dashboard.jpg)
 
@@ -15,7 +15,6 @@ TimeLapse supports exact ranges, full local calendar days, and recurring daily e
 - Speeds from normal playback (`1x`) through `600x`
 - Start and end thumbnail previews
 - Durable, named Daily Automations with multi-camera catch-up
-- CLI connection profiles stored in the OS credential store
 
 ## Requirements
 
@@ -60,77 +59,15 @@ UNIFI_PROTECT_PASSWORD=replace-with-your-local-user-password
 UNIFI_PROTECT_VERIFY_SSL=true
 ```
 
-Export one full day:
-
-```bash
-uv run timelapse --start-date 07-30-2026
-```
-
-TimeLapse lists the available cameras and asks which one to use.
-
-## CLI
-
-See every option:
-
-```bash
-uv run timelapse --help
-```
-
-Exact time range:
-
-```bash
-uv run timelapse \
-  --start-date 07-30-2026-08-00-00 \
-  --end-date 07-30-2026-18-30-00 \
-  --speed 120x
-```
-
-Create a durable Daily Automation. The output directory and `.env` path must be absolute; a saved profile can be used instead of `--dotenv`:
-
-```bash
-mkdir -p "$PWD/daily-timelapses"
-uv run timelapse automation add \
-  --name "Front doors" \
-  --camera "Front Door" \
-  --speed 600x \
-  --output "$PWD/daily-timelapses" \
-  --timezone America/New_York \
-  --dotenv "$PWD/.env"
-uv run timelapse automation run
-```
-
-Manage automations by name or immutable ID:
-
-```bash
-uv run timelapse automation list --json
-uv run timelapse automation stop "Front doors"
-uv run timelapse automation resume "Front doors"
-uv run timelapse automation re-export "Front doors" 2026-07-30
-uv run timelapse automation remove "Front doors"
-```
-
-`automation run` owns the registry while it runs, so stop it before using the other `automation` commands.
-
-Create and use a saved connection profile:
-
-```bash
-uv run timelapse --create-profile
-uv run timelapse --profile home --start-date 07-30-2026
-```
-
-Profiles are used when `.env` is not present. They are case-sensitive and stored in the OS credential store.
-
-Accepted date formats are `MM-DD-YYYY` and `MM-DD-YYYY-HH-MM-SS`. A date by itself means one complete local calendar day.
-
-## Web dashboard
-
-Run locally:
+Start the dashboard:
 
 ```bash
 ./start-web.sh
 ```
 
-Then open `http://127.0.0.1:8000`.
+Then open `http://127.0.0.1:8000`, choose cameras and a day, and select **Start export**.
+
+## Web dashboard
 
 For access from another device, set a strong web password and list every hostname or IP address used in the browser URL:
 
@@ -163,10 +100,8 @@ Keep the web app on a trusted LAN, behind a VPN, or behind an HTTPS reverse prox
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TIMELAPSE_OUTPUT` | Generated filename | Output file or daily output directory |
 | `TIMELAPSE_REQUEST_TIMEOUT_SECONDS` | `0` | Whole-operation timeout; `0` disables it |
 | `TIMELAPSE_MAX_DOWNLOAD_MIB` | `10240` | Maximum export size; `0` disables it |
-| `TIMELAPSE_MAX_ACTIVE_EXPORTS` | `2` | Concurrent exports in the CLI automation runner |
 | `TIMELAPSE_WEB_SESSION_HOURS` | `168` | Web session length |
 | `TIMELAPSE_WEB_MAX_ACTIVE_EXPORTS` | `2` | Concurrent web exports |
 | `TIMELAPSE_WEB_MAX_QUEUED_EXPORTS` | `20` | Queued web exports |
@@ -176,6 +111,12 @@ Keep the web app on a trusted LAN, behind a VPN, or behind an HTTPS reverse prox
 Existing files are never overwritten. Downloads use a temporary `.part` file and are renamed only after they finish.
 
 When exports fill the quota, manual exports are refused and Daily Automations pause with an explanation. Free some space, then select Resume: the automation catches up on missed days while Protect still has the footage. With `TIMELAPSE_WEB_RETENTION_DAYS` set, the web app deletes every MP4 in the export folder older than that age, including manual exports, at startup and before each export. Videos whose job has left the 100-item history stay available under Older Exports.
+
+## Upgrading to version 4
+
+Version 4 removes the CLI and the `timelapse` command, including connection profiles. Use the web dashboard; `timelapse-web` and the Docker image work as before.
+
+Daily Automations in `cli-automations.json` no longer run. Their finished MP4s stay where they are; create the automation again in the dashboard to continue. Saved connection profiles stay in the OS credential store until you delete them. `web-automations.json` keeps working, and version 3 can still read it if you roll back.
 
 ## Upgrading to version 3
 

@@ -14,7 +14,7 @@ The dashboard is used mostly in desktop sessions: choosing cameras, setting a ti
 
 ## Product Purpose
 
-TimeLapse turns recorded UniFi Protect footage into MP4 timelapses, from the CLI or a local web dashboard. It covers exact ranges, full local calendar days, and Daily Automations that export every completed day. Success means the export finishes, the file is valid, and nothing is silently lost: downloads stream to a `.part` file, existing files are never overwritten, and an interrupted day is simply run again.
+TimeLapse turns recorded UniFi Protect footage into MP4 timelapses from a local web dashboard. It covers exact ranges, full local calendar days, and Daily Automations that export every completed day. Success means the export finishes, the file is valid, and nothing is silently lost: downloads stream to a `.part` file, existing files are never overwritten, and an interrupted day is simply run again.
 
 ## Positioning
 
@@ -30,11 +30,10 @@ A small, local, self-hosted exporter built on Protect's own export and thumbnail
 
 ## Capabilities and Constraints
 
-- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations (start, stop, resume, edit, re-export), and a server information dialog.
-- CLI: one-off exports, `timelapse automation` commands, and connection profiles in the OS credential store.
+- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations (start, stop, resume, edit), and a server information dialog.
 - Stack: FastAPI with Jinja templates, htmx, and one hand-written `app.css` and `app.js`. No frontend build step.
 - Terms from `CONTEXT.md`: **Daily Automation**, **Export Job**, **Export Artifact**, **Processed Day**. Avoid "schedule", "download" or "output file" for these.
-- The owner wants a simple codebase (see `docs/adr/0002-web-and-cli-with-filesystem-state.md`). New UI should not add a build pipeline or framework without a strong reason.
+- The owner wants a simple codebase (see `docs/adr/0002-web-and-cli-with-filesystem-state.md` and `docs/adr/0003-web-only.md`). New UI should not add a build pipeline or framework without a strong reason.
 
 ## Brand Commitments
 
