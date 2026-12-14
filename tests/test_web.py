@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from uiprotect.exceptions import NvrError
 
 from timelapse import OperationTimeoutError, TimelapseError, __version__, protect, service
-from timelapse.automation_registry import AutomationCamera, ConnectionReference
+from timelapse.automation_registry import AutomationCamera
 from timelapse.download import DownloadProgress
 from timelapse.protect import CameraInfo, ProtectClients
 from timelapse.service import CameraThumbnail
@@ -911,7 +911,6 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
     automation = state._automation_registry.add(
         name="Front Door",
         cameras=(AutomationCamera("camera-1", "Front Door"),),
-        connection=ConnectionReference("web-environment", "default"),
         speed="600x",
         output_directory=state.settings.output_dir,
         timezone="UTC",
@@ -945,10 +944,8 @@ def test_web_automation_edit_keeps_progress_and_offline_cameras(tmp_path: Path) 
     state.settings.data_dir.mkdir(parents=True)
     state.settings.output_dir.mkdir(parents=True)
     state._automation_registry.load()
-    connection = ConnectionReference("web-environment", "default")
     add = partial(
         state._automation_registry.add,
-        connection=connection,
         output_directory=state.settings.output_dir,
         timezone="UTC",
         next_day=state.settings.now().date(),
@@ -1048,7 +1045,6 @@ def test_paused_automation_is_visible_as_needing_attention(tmp_path: Path) -> No
     automation = state._automation_registry.add(
         name="Front Door",
         cameras=(AutomationCamera("camera-1", "Front Door"),),
-        connection=ConnectionReference("web-environment", "default"),
         speed="600x",
         output_directory=state.settings.output_dir,
         timezone="UTC",

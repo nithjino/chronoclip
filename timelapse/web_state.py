@@ -20,7 +20,6 @@ from timelapse import TimelapseError
 from timelapse.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
-    ConnectionReference,
     DailyAutomation,
 )
 from timelapse.config import (
@@ -495,7 +494,6 @@ class WebState:
         automation = self._automation_registry.add(
             name=name,
             cameras=tuple(AutomationCamera(camera.id, camera.name) for camera in selected),
-            connection=ConnectionReference("web-environment", "default"),
             speed=speed,
             output_directory=self.settings.output_dir,
             timezone=self.settings.timezone_name,

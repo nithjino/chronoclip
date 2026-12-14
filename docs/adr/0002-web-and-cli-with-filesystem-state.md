@@ -1,5 +1,7 @@
 # Web and CLI only, with the filesystem as export state
 
+Superseded in part by [ADR 0003](0003-web-only.md): the CLI no longer exists.
+
 Version 3 keeps the web dashboard and CLI and removes the Qt, macOS, and Windows apps, because the web dashboard already works on every platform and three desktop apps cost more than the rest of the project combined. A Daily Automation now stores only its definition and `next_day`; whether an Export Artifact exists is answered by the output directory, so an interrupted day is run again and existing artifacts are skipped. We rejected keeping durable batch and job records because no recovery path needed them that the deterministic output paths did not already provide.
 
 Each runtime owns one `ProtectClients` object, passed explicitly to the service functions, with one client per credential set. This replaces the context-variable pool, which never reached web request handlers, and the cross-process file locks, which only mattered while desktop apps and their backends shared a session. uiprotect already merges concurrent logins on one client and reloads the saved session after a restart. A CLI run alongside the web server now coordinates with it only through that saved session, so the two can each use their full slots. Exports and thumbnails hold separate per-console slots, so a preview never waits for a multi-hour export.
