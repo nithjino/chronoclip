@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import secrets
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
@@ -112,20 +111,6 @@ class ExportJobCoordinator:
         self._claims: dict[str, str] = {}
         self._job_finished = asyncio.Event()
         self._closing = False
-
-    @classmethod
-    def from_environment(cls) -> ExportJobCoordinator:
-        """Build a coordinator from the validated runtime-wide capacity setting."""
-        raw = os.environ.get("TIMELAPSE_MAX_ACTIVE_EXPORTS", str(DEFAULT_MAX_ACTIVE_EXPORTS))
-        try:
-            value = int(raw)
-        except ValueError as exc:
-            message = "TIMELAPSE_MAX_ACTIVE_EXPORTS must be a whole number"
-            raise ValueError(message) from exc
-        if value < 1:
-            message = "TIMELAPSE_MAX_ACTIVE_EXPORTS must be at least 1"
-            raise ValueError(message)
-        return cls(max_active=value)
 
     @property
     def jobs(self) -> tuple[CoordinatorJob, ...]:

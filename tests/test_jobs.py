@@ -9,17 +9,6 @@ from timelapse import ProtectRateLimitError
 from timelapse.jobs import ExportJobCoordinator, ExportJobSpec, OutputCollisionError
 
 
-def test_runtime_capacity_environment_is_validated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TIMELAPSE_MAX_ACTIVE_EXPORTS", "3")
-    coordinator = ExportJobCoordinator.from_environment()
-
-    assert coordinator.max_active == 3
-
-    monkeypatch.setenv("TIMELAPSE_MAX_ACTIVE_EXPORTS", "0")
-    with pytest.raises(ValueError, match="at least 1"):
-        ExportJobCoordinator.from_environment()
-
-
 def test_batch_larger_than_capacity_runs_within_the_active_limit(tmp_path) -> None:
     async def exercise() -> None:
         release = asyncio.Event()

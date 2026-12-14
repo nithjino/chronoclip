@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import pytest
 from uiprotect.exceptions import NotAuthorized
@@ -11,9 +11,6 @@ from uiprotect.exceptions import NotAuthorized
 from timelapse import OperationTimeoutError, TimelapseError, service
 from timelapse.config import Config
 from timelapse.protect import CameraInfo, ProtectClients
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 class _FakeClient:
@@ -51,7 +48,7 @@ class _LiveFallbackClient(_FakeClient):
         return b"live-jpeg"
 
 
-def _config(tmp_path: Path) -> Config:
+def _config() -> Config:
     start = datetime(2026, 7, 18, 15, 35, tzinfo=UTC)
     return Config(
         instance_url="https://protect.local/proxy/protect/integration/v1",
@@ -62,7 +59,6 @@ def _config(tmp_path: Path) -> Config:
         speed="600x",
         start=start,
         end=start + timedelta(seconds=1),
-        output=tmp_path / "output.mp4",
         request_timeout_seconds=0,
         max_download_mib=10240,
     )
@@ -84,9 +80,9 @@ def _clients(client: _FakeClient) -> ProtectClients:
     return cast("ProtectClients", _FakeClients(client))
 
 
-def test_thumbnail_requests_historical_snapshot_with_timestamp(tmp_path: Path) -> None:
+def test_thumbnail_requests_historical_snapshot_with_timestamp() -> None:
     client = _FakeClient(result=b"jpeg")
-    config = _config(tmp_path)
+    config = _config()
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     timestamp = config.start
     clients = _clients(client)
@@ -99,9 +95,9 @@ def test_thumbnail_requests_historical_snapshot_with_timestamp(tmp_path: Path) -
     assert client.request_params == {"ts": int(timestamp.timestamp() * 1000), "w": 384, "h": 216}
 
 
-def test_thumbnail_permission_error_is_actionable(tmp_path: Path) -> None:
+def test_thumbnail_permission_error_is_actionable() -> None:
     client = _FakeClient(error=NotAuthorized("Unauthorized request"))
-    config = _config(tmp_path)
+    config = _config()
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     clients = _clients(client)
 
@@ -109,9 +105,9 @@ def test_thumbnail_permission_error_is_actionable(tmp_path: Path) -> None:
         asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, config.start))
 
 
-def test_thumbnail_falls_back_to_api_token_live_snapshot(tmp_path: Path) -> None:
+def test_thumbnail_falls_back_to_api_token_live_snapshot() -> None:
     client = _LiveFallbackClient()
-    config = _config(tmp_path)
+    config = _config()
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     clients = _clients(client)
 
@@ -124,10 +120,9 @@ def test_thumbnail_falls_back_to_api_token_live_snapshot(tmp_path: Path) -> None
 
 def test_camera_discovery_timeout_covers_the_complete_operation(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
     client = _FakeClient()
-    config = replace(_config(tmp_path), request_timeout_seconds=1)
+    config = replace(_config(), request_timeout_seconds=1)
 
     async def blocked_load(_client: object) -> list[CameraInfo]:
         await asyncio.Event().wait()

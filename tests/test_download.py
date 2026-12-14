@@ -97,7 +97,6 @@ def _config() -> Config:
         speed="120x",
         start=datetime(2026, 7, 11, 8, tzinfo=UTC),
         end=datetime(2026, 7, 11, 9, tzinfo=UTC),
-        output=None,
         request_timeout_seconds=0,
         max_download_mib=10240,
     )

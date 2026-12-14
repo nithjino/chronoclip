@@ -79,7 +79,6 @@ def test_create_client_persists_sessions_and_bounds_library_retries(
         speed="120x",
         start=datetime(2026, 7, 11, tzinfo=UTC),
         end=datetime(2026, 7, 12, tzinfo=UTC),
-        output=None,
         request_timeout_seconds=3600,
         max_download_mib=10240,
     )
@@ -124,7 +123,6 @@ def test_session_scope_reuses_and_closes_one_client(monkeypatch: pytest.MonkeyPa
         speed="120x",
         start=datetime(2026, 7, 11, tzinfo=UTC),
         end=datetime(2026, 7, 12, tzinfo=UTC),
-        output=None,
         request_timeout_seconds=3600,
         max_download_mib=10240,
     )

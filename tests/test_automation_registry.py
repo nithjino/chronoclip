@@ -8,9 +8,7 @@ import pytest
 from timelapse.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
-    ConnectionReference,
     RegistryError,
-    RegistryOwnedError,
 )
 from timelapse.download import validate_mp4
 
@@ -24,7 +22,6 @@ def test_registry_round_trip_normalizes_names_and_resolves_id_first(tmp_path) ->
     automation = registry.add(
         name="  Cafe\u0301  ",
         cameras=(AutomationCamera("camera-1", "Front Door"),),
-        connection=ConnectionReference("python-profile", "home"),
         speed="600x",
         output_directory=output,
         timezone="America/New_York",
@@ -45,7 +42,6 @@ def test_registry_rejects_artifact_identity_overlap_even_when_timezone_differs(t
     registry.load()
     values = {
         "cameras": (AutomationCamera("camera-1", "Front Door"),),
-        "connection": ConnectionReference("python-profile", "home"),
         "speed": "600x",
         "output_directory": output,
         "now": datetime(2026, 8, 23, 12, tzinfo=UTC),
@@ -54,12 +50,6 @@ def test_registry_rejects_artifact_identity_overlap_even_when_timezone_differs(t
 
     with pytest.raises(RegistryError, match="overlaps"):
         registry.add(name="Chicago", timezone="America/Chicago", **values)
-
-
-def test_owner_lock_refuses_a_second_process_owner(tmp_path) -> None:
-    registry = AutomationRegistry(tmp_path / "automations.json")
-    with registry.owner(), pytest.raises(RegistryOwnedError):
-        registry.owner().acquire()
 
 
 @pytest.mark.parametrize(
@@ -94,7 +84,6 @@ def registry_with_automation(tmp_path):
     automation = registry.add(
         name="Home",
         cameras=(AutomationCamera("camera-1", "Front"),),
-        connection=ConnectionReference("python-profile", "home"),
         speed="120x",
         output_directory=tmp_path,
         timezone="UTC",
@@ -135,7 +124,6 @@ def test_transition_rolls_back_failed_persistence(registry_with_automation, monk
         "add": lambda: registry.add(
             name="Other",
             cameras=(AutomationCamera("camera-2", "Back"),),
-            connection=automation.connection,
             speed="120x",
             output_directory=automation.output_path,
             timezone="UTC",

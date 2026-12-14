@@ -102,50 +102,6 @@ class DailyAutomationEngine:
             return False
         return await self._run_day(automation.id, automation.next_day, advance_day=True)
 
-    async def run_forever(self, selector: str | None = None) -> None:
-        """Run one selected automation or all active registry automations."""
-        while True:
-            automations = [self.registry.resolve(selector)] if selector is not None else self.registry.list()
-            progressed = [await self.run_due_once(automation.id) for automation in automations]
-            if any(progressed):
-                continue
-            delays = [
-                seconds_until_next_local_day(self._now(), item.timezone)
-                for item in automations
-                if item.status == "active"
-            ]
-            await self._sleep(min(delays, default=60.0))
-
-    async def reexport(self, selector: str, day: date) -> bool:
-        """Replace missing or damaged artifacts without rewinding Processed Days."""
-        automation = self.registry.resolve(selector)
-        if automation.status != "active":
-            message = "resume the automation before re-exporting a day"
-            raise RegistryError(message)
-        resolved = await self._resolve_or_pause(automation)
-        if resolved is None:
-            return False
-        by_id = {camera.id: camera for camera in resolved.cameras}
-        config = self._batch_config(resolved.connection, automation, day)
-        needs_work = False
-        for selected in automation.cameras:
-            camera = by_id.get(selected.id)
-            if camera is None:
-                self._pause_missing_camera(automation, selected)
-                return False
-            output = daily_output_path(config, camera, automation.output_path)
-            if validate_mp4(output):
-                continue
-            needs_work = True
-            if output.exists():
-                stamp = self._now().astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-                try:
-                    output.replace(output.with_name(f"{output.name}.invalid-{stamp}"))
-                except OSError as exc:
-                    self.registry.pause(automation.id, f"Could not quarantine invalid artifact {output}: {exc}")
-                    return False
-        return needs_work and await self._run_day(automation.id, day, advance_day=False)
-
     async def remove(self, selector: str) -> None:
         """Forget an automation after its submitted work drains."""
         automation = self.registry.begin_remove(selector)
@@ -263,8 +219,7 @@ class DailyAutomationEngine:
                 raise  # Protect is unreachable or busy: the caller retries it like a failed export
             self.registry.pause(
                 automation.id,
-                f"Connection reference {automation.connection.kind}:{automation.connection.value} "
-                f"could not be resolved: {exc}",
+                f"The Protect connection could not be resolved: {exc}",
             )
             return None
 

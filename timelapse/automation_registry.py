@@ -11,11 +11,11 @@ import os
 import secrets
 import unicodedata
 import uuid
-from contextlib import AbstractContextManager, suppress
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import IO, Literal, Self
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from timelapse import TimelapseError
@@ -26,42 +26,12 @@ READABLE_REGISTRY_VERSIONS = frozenset({2, REGISTRY_VERSION})
 AUTOMATION_ID_PREFIX = "auto_"
 AUTOMATION_ID_HEX_LENGTH = 32
 AUTOMATION_STATUSES = frozenset({"active", "paused", "stopped", "removing"})
-CONNECTION_KINDS = frozenset({"python-profile", "dotenv", "web-environment"})
 
 AutomationStatus = Literal["active", "paused", "stopped", "removing"]
-ConnectionKind = Literal["python-profile", "dotenv", "web-environment"]
 
 
 class RegistryError(TimelapseError, ValueError):
     """Raised when durable automation state is invalid or unavailable."""
-
-
-class RegistryOwnedError(RegistryError):
-    """Raised when another process owns a registry."""
-
-
-@dataclass(frozen=True)
-class ConnectionReference:
-    """A non-secret pointer to credentials owned by an entry point."""
-
-    kind: ConnectionKind
-    value: str
-
-    def __post_init__(self) -> None:
-        if self.kind not in CONNECTION_KINDS:
-            message = f"unsupported connection reference kind: {self.kind}"
-            raise RegistryError(message)
-        normalized = self.value.strip()
-        if self.kind == "dotenv":
-            path = Path(normalized).expanduser()
-            if not path.is_absolute():
-                message = "dotenv connection references must use an absolute path"
-                raise RegistryError(message)
-            normalized = str(path.resolve(strict=False))
-        elif not normalized:
-            message = "connection reference cannot be empty"
-            raise RegistryError(message)
-        object.__setattr__(self, "value", normalized)
 
 
 @dataclass(frozen=True)
@@ -84,7 +54,6 @@ class DailyAutomation:
     id: str
     name: str
     cameras: tuple[AutomationCamera, ...]
-    connection: ConnectionReference
     speed: str
     output_directory: str
     timezone: str
@@ -161,53 +130,12 @@ def canonical_output_directory(path: Path, *, must_exist: bool = True) -> Path:
     return canonical
 
 
-class RegistryOwner(AbstractContextManager["RegistryOwner"]):
-    """Exclusive lifetime lock for a registry, released by the OS on exit."""
-
-    def __init__(self, registry_path: Path) -> None:
-        self.path = registry_path.with_suffix(f"{registry_path.suffix}.lock")
-        self._file: IO[bytes] | None = None
-
-    def acquire(self) -> Self:
-        """Acquire the lock without waiting."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        file = self.path.open("a+b")
-        try:
-            _lock_file(file)
-        except OSError as exc:
-            file.close()
-            message = f"another process owns automation registry {self.path.with_suffix('')}"
-            raise RegistryOwnedError(message) from exc
-        self._file = file
-        return self
-
-    def release(self) -> None:
-        """Release the owner lock."""
-        file, self._file = self._file, None
-        if file is None:
-            return
-        try:
-            _unlock_file(file)
-        finally:
-            file.close()
-
-    def __enter__(self) -> Self:
-        return self.acquire()
-
-    def __exit__(self, *args: object) -> None:
-        self.release()
-
-
 class AutomationRegistry:
     """Validate and atomically persist automation definitions."""
 
     def __init__(self, path: Path) -> None:
         self.path = path.expanduser().resolve(strict=False)
         self._automations: dict[str, DailyAutomation] = {}
-
-    def owner(self) -> RegistryOwner:
-        """Create a lifetime owner lock for this registry."""
-        return RegistryOwner(self.path)
 
     def load(self) -> None:
         """Load and validate the registry, quarantining an unreadable file."""
@@ -272,7 +200,6 @@ class AutomationRegistry:
         *,
         name: str,
         cameras: tuple[AutomationCamera, ...],
-        connection: ConnectionReference,
         speed: str,
         output_directory: Path,
         timezone: str,
@@ -296,7 +223,6 @@ class AutomationRegistry:
             id=f"{AUTOMATION_ID_PREFIX}{uuid.uuid4().hex}",
             name=normalized_name,
             cameras=unique_cameras,
-            connection=connection,
             speed=speed,
             output_directory=str(canonical),
             timezone=timezone_name,
@@ -313,19 +239,13 @@ class AutomationRegistry:
         *,
         name: str | None = None,
         cameras: tuple[AutomationCamera, ...] | None = None,
-        connection: ConnectionReference | None = None,
     ) -> DailyAutomation:
-        """Edit the mutable identity and connection fields."""
+        """Edit the name and cameras."""
         automation = self.resolve(selector)
         updated_name = automation.name if name is None else self._available_name(name, excluding=automation.id)
         updated_cameras = automation.cameras if cameras is None else _unique_cameras(cameras)
         self._reject_overlap(automation.output_path, updated_cameras, automation.speed, excluding=automation.id)
-        return self._update(
-            automation,
-            name=updated_name,
-            cameras=updated_cameras,
-            connection=connection or automation.connection,
-        )
+        return self._update(automation, name=updated_name, cameras=updated_cameras)
 
     def stop(self, selector: str) -> DailyAutomation:
         """Prevent future batches while allowing submitted work to drain."""
@@ -451,7 +371,7 @@ def _encode_automation(automation: DailyAutomation) -> dict[str, object]:
         "id": automation.id,
         "name": automation.name,
         "cameras": [asdict(camera) for camera in automation.cameras],
-        "connection": asdict(automation.connection),
+        "connection": {"kind": "web-environment", "value": "default"},  # lets a version 3 build still read this file
         "speed": automation.speed,
         "output_directory": automation.output_directory,
         "timezone": automation.timezone,
@@ -500,14 +420,12 @@ def _decode_automation(item: dict[str, object]) -> DailyAutomation:
     if speed not in SPEED_TO_FPS:
         message = f"unsupported automation speed: {speed}"
         raise RegistryError(message)
-    connection = item["connection"]
     retry_at = item.get("next_retry_at")
     completed_day = item.get("last_completed_day")
     return DailyAutomation(
         id=identifier,
         name=normalize_display_name(str(item["name"])),
         cameras=_unique_cameras(tuple(AutomationCamera(str(c["id"]), str(c["name"])) for c in item["cameras"])),  # type: ignore[union-attr]
-        connection=ConnectionReference(connection["kind"], connection["value"]),  # type: ignore[index]
         speed=speed,
         output_directory=str(canonical_output_directory(Path(str(item["output_directory"])), must_exist=False)),
         timezone=validate_timezone(str(item["timezone"])),
@@ -527,31 +445,3 @@ def _aware_datetime(value: object) -> datetime:
         message = f"stored time must include a timezone: {value}"
         raise RegistryError(message)
     return parsed
-
-
-def _lock_file(file: IO[bytes]) -> None:
-    if os.name == "nt":
-        import msvcrt  # noqa: PLC0415
-
-        file.seek(0, os.SEEK_END)
-        if file.tell() == 0:
-            file.write(b"\0")
-            file.flush()
-        file.seek(0)
-        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        return
-    import fcntl  # noqa: PLC0415
-
-    fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-
-def _unlock_file(file: IO[bytes]) -> None:
-    if os.name == "nt":
-        import msvcrt  # noqa: PLC0415
-
-        file.seek(0)
-        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
-        return
-    import fcntl  # noqa: PLC0415
-
-    fcntl.flock(file.fileno(), fcntl.LOCK_UN)
