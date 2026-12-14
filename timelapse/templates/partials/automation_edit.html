@@ -1,0 +1,34 @@
+{% from "partials/icons.html" import icon %}
+{% set selected_ids = automation.cameras | map(attribute='id') | list %}
+<div class="dialog-heading">
+  <h2 id="automation-edit-title">Edit daily automation</h2>
+  <form method="dialog">
+    <button class="dialog-close" aria-label="Close without saving">{{ icon('x') }}</button>
+  </form>
+</div>
+<form
+  id="automation-edit-form"
+  class="automation-edit-form"
+  hx-post="/actions/automations/{{ automation.id }}/edit"
+  hx-target="#notifications"
+  hx-swap="innerHTML"
+  hx-disabled-elt="find button[type='submit']"
+>
+  <label class="field" for="edit-automation-name">
+    <span>Automation name</span>
+    <input id="edit-automation-name" name="automation_name" type="text" maxlength="120" value="{{ automation.name }}" required>
+  </label>
+  <fieldset>
+    <legend>Cameras</legend>
+    <div class="camera-grid">
+      {% for camera in cameras %}
+        <label class="camera-option">
+          <input type="checkbox" name="camera_ids" value="{{ camera.id }}"{% if camera.id in selected_ids %} checked{% endif %}>
+          <span class="camera-copy"><strong>{{ camera.name }}</strong></span>
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="field-note">Camera changes apply from the next day exported. Speed stays at {{ automation.speed }}; create a new automation for another speed.</p>
+  <button class="primary-button" type="submit">Save changes</button>
+</form>
