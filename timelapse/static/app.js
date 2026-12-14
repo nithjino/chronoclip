@@ -22,6 +22,7 @@
   const serverInfoButton = document.querySelector("#server-info-button");
   const serverInfoDialog = document.querySelector("#server-info-dialog");
   const videoPlayerDialog = document.querySelector("#video-player-dialog");
+  const automationEditDialog = document.querySelector("#automation-edit-dialog");
   const videoPlayerClose = document.querySelector("#video-player-close");
   const videoPlayerTitle = document.querySelector("#video-player-title");
   const exportVideoPlayer = document.querySelector("#export-video-player");
@@ -50,7 +51,7 @@
   }
 
   function selectedCameras() {
-    return Array.from(document.querySelectorAll('input[name="camera_ids"]:checked'));
+    return Array.from(form?.querySelectorAll('input[name="camera_ids"]:checked') ?? []);
   }
 
   function updateSelectionCount() {
@@ -306,7 +307,16 @@
       updateSelectionCount();
       updatePreviewCameraOptions();
     }
+    if (event.detail.target?.id === "automation-edit-content") {
+      automationEditDialog?.showModal();
+    }
     updateStorageState(event.detail.target);
+  });
+
+  document.body.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail.elt?.closest?.("#automation-edit-form") && event.detail.successful) {
+      automationEditDialog?.close();
+    }
   });
 
   previewButton?.addEventListener("click", () => loadPreviews(true));
@@ -322,6 +332,9 @@
     if (event.target === videoPlayerDialog) closeVideoPlayer();
   });
   videoPlayerDialog?.addEventListener("close", resetVideoPlayer);
+  automationEditDialog?.addEventListener("click", (event) => {
+    if (event.target === automationEditDialog) automationEditDialog.close();
+  });
   updateRangeMode();
   updateFullDayEnd();
   updateSelectionCount();

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from timelapse import TimelapseError
 from timelapse.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
@@ -503,6 +504,26 @@ class WebState:
         self._start_automation_task(automation.id)
         self._changed()
         return automation
+
+    async def editable_cameras(self, automation: DailyAutomation) -> list[AutomationCamera]:
+        """List the automation's cameras, kept even when Protect no longer lists them, then the other cameras."""
+        editable = {camera.id: camera for camera in automation.cameras}
+        with suppress(TimelapseError, ValueError):
+            for camera in await self.cameras():
+                editable.setdefault(camera.id, AutomationCamera(camera.id, camera.name))
+        return list(editable.values())
+
+    async def edit_automation(self, automation_id: str, name: str, camera_ids: list[str]) -> DailyAutomation:
+        """Rename an automation or change its cameras, keeping its progress."""
+        automation = self._automation_registry.resolve(automation_id)
+        by_id = {camera.id: camera for camera in await self.editable_cameras(automation)}
+        cameras = tuple(by_id[camera_id] for camera_id in dict.fromkeys(camera_ids) if camera_id in by_id)
+        if not cameras:
+            message = "Select at least one camera."
+            raise ValueError(message)
+        updated = self._automation_registry.edit(automation.id, name=name, cameras=cameras)
+        self._changed()
+        return updated
 
     async def stop_automation(self, automation_id: str) -> DailyAutomation:
         """Stop future batches without removing the automation."""
