@@ -1,0 +1,13 @@
+{% from "partials/icons.html" import icon %}
+<div class="progress status-{{ job.status }}">
+  <span class="progress-status">{{ job | job_status }}</span>
+  {% if job.status == 'running' and job.progress_percent is not none %}
+    <progress aria-label="{{ job.camera.name }} export progress" max="100" value="{{ job.progress_percent }}">{{ '%.0f' | format(job.progress_percent) }}%</progress>
+    <span class="mono progress-percent">{{ '%.0f' | format(job.progress_percent) }}%</span>
+  {% elif job.status == 'running' %}
+    <progress aria-label="{{ job.camera.name }} export progress"></progress>
+  {% endif %}
+  {% if job.status == 'running' %}
+    <span class="mono progress-bytes">{{ job.downloaded_bytes | bytes }}{% if job.total_bytes %} / {{ job.total_bytes | bytes }}{% endif %} · {{ job.bytes_per_second | int | bytes }}/s</span>
+  {% endif %}
+</div>
