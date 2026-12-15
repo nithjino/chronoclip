@@ -1,0 +1,74 @@
+{% from "partials/icons.html" import icon %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="exports-title" tabindex="-1">Exports</h1>
+    <a class="primary-button compact" href="#create">{{ icon('plus', 18) }} New export</a>
+  </div>
+  <div class="library">
+    <div class="library-list">
+      <section class="queue" id="queue" aria-labelledby="queue-title">
+        <h2 id="queue-title">In progress</h2>
+        <div id="queue-list"></div>
+      </section>
+
+      <h2 class="sr-only">Recent exports</h2>
+      <form class="filters" id="history-filters" role="search" aria-label="Filter exports">
+        <label class="filter">
+          {{ icon('video', 18) }}<span class="sr-only">Camera</span>
+          <select name="camera" id="filter-camera">
+            <option value="">All cameras</option>
+            {% for camera_id, camera_name in history_cameras %}<option value="{{ camera_id }}">{{ camera_name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="filter">
+          {{ icon('calendar', 18) }}<span class="sr-only">Recording date, server time</span>
+          <input type="date" name="day" max="{{ today }}" aria-describedby="filter-day-hint">
+        </label>
+        <label class="filter">
+          <span class="sr-only">Status</span>
+          <select name="status">
+            <option value="">All statuses</option>
+            <option value="completed">Ready</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+        <button class="text-button" type="reset" id="clear-filters" hidden>Clear filters</button>
+        <span class="sr-only" id="filter-day-hint">Shows exports that include any part of this day</span>
+      </form>
+      <div
+        id="jobs-list"
+        class="history-list"
+        hx-get="/partials/jobs"
+        hx-include="#history-filters"
+        hx-trigger="refresh, change from:#history-filters"
+        hx-swap="innerHTML"
+      >
+        <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading exports…</div>
+      </div>
+    </div>
+
+    <section class="player" aria-labelledby="player-title" id="player">
+      <div class="player-stage">
+        <video id="export-video-player" controls playsinline preload="metadata" hidden></video>
+        <div class="player-empty" id="player-empty">
+          {{ icon('film', 32) }}
+          <p>Select a ready export to play it here</p>
+        </div>
+      </div>
+      <div class="player-info">
+        <div class="player-heading">
+          <div>
+            <h2 id="player-title">No export selected</h2>
+            <p class="muted" id="player-meta"></p>
+          </div>
+          <div class="player-actions" id="player-actions" hidden>
+            <a class="secondary-button" id="player-save" href="#" download>{{ icon('download', 18) }} Save MP4</a>
+            <button class="icon-button danger" type="button" id="player-delete" aria-label="Delete this export" title="Delete">{{ icon('trash', 18) }}</button>
+          </div>
+        </div>
+        <p class="file-row" id="player-file-row" hidden>{{ icon('file-video', 18) }} <code id="player-file"></code><span class="mono" id="player-size"></span></p>
+      </div>
+    </section>
+  </div>
+</div>
