@@ -1,0 +1,45 @@
+{% from "partials/icons.html" import icon %}
+{% set lead = active[0] if active else none %}
+<div class="activity-inner" data-finished='{{ finished | map(attribute="id") | list | tojson }}'>
+  {% for job in finished %}
+    <span hidden data-finished-id="{{ job.id }}" data-kind="{{ 'success' if job.status == 'completed' else 'error' }}">{{ job.camera.name }} export {{ 'is ready' if job.status == 'completed' else ('was cancelled' if job.status == 'cancelled' else 'failed') }}.</span>
+  {% endfor %}
+  {% if lead %}
+    <div class="strip">
+      <div class="strip-thumb" aria-hidden="true">{{ icon('film', 20) }}</div>
+      <div class="strip-job">
+        <strong>{{ lead.camera.name }}</strong>
+        <span class="muted">{{ lead | job_range }} · {{ lead.speed | replace('x', '×') }}</span>
+      </div>
+      {% with job = lead %}{% include "partials/progress.html" %}{% endwith %}
+      {% if active | length > 1 %}<span class="strip-more muted">+{{ active | length - 1 }} more</span>{% endif %}
+      <a class="strip-link" id="activity-view-exports" href="#exports">View exports {{ icon('arrow-right', 18) }}</a>
+    </div>
+  {% endif %}
+</div>
+<span id="exports-count" class="count" hx-swap-oob="true" {% if not active %}hidden{% endif %}>{{ active | length }}<span class="sr-only"> active</span></span>
+<div id="queue-list" hx-swap-oob="true">
+  {% for job in active %}
+    <article class="queue-card">
+      <div class="queue-top">
+        <div class="row-thumb" aria-hidden="true">{{ icon('film', 20) }}</div>
+        <div class="row-copy">
+          <strong>{{ job.camera.name }}{% if job.daily %} <span class="badge">Daily</span>{% endif %}</strong>
+          <p class="muted">{{ job | job_range }} · {{ job.speed | replace('x', '×') }}</p>
+        </div>
+        <button
+          class="secondary-button compact"
+          type="button"
+          id="cancel-{{ job.id.encode().hex() }}"
+          hx-post="/actions/jobs/{{ job.id }}/cancel"
+          hx-target="#notifications"
+          hx-swap="innerHTML"
+          hx-disabled-elt="this"
+          aria-label="Cancel {{ job.camera.name }} export"
+        >Cancel</button>
+      </div>
+      {% include "partials/progress.html" %}
+      {% if job.status == 'queued' and job.error %}<p class="muted small">{{ job.error }}</p>{% endif %}
+    </article>
+  {% endfor %}
+</div>

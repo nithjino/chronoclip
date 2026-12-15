@@ -1,0 +1,8 @@
+{% from "partials/icons.html" import icon %}
+<p class="storage-label">{{ icon('hard-drive', 18) }} Export storage</p>
+{% if used_bytes is none %}
+  <p class="muted">Usage could not be measured</p>
+{% else %}
+  <progress class="meter{% if used_bytes >= quota_bytes * 0.9 %} meter-high{% endif %}" max="{{ quota_bytes }}" value="{{ [used_bytes, quota_bytes] | min }}" aria-label="Export storage used">{{ used_bytes | bytes }}</progress>
+  <p class="muted">{{ used_bytes | bytes }} of {{ quota_bytes | bytes }} used</p>
+{% endif %}

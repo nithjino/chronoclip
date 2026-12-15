@@ -10,10 +10,11 @@ TimeLapse supports exact ranges, full local calendar days, and recurring daily e
 
 ## Highlights
 
-- Local web dashboard for phones and computers
-- Multi-camera exports with progress, retry, cancellation, and notifications
-- Speeds from normal playback (`1x`) through `600x`
-- Start and end thumbnail previews
+- Local web dashboard for phones and computers, with Create, Exports and Daily Automations views
+- Start and end frames compared side by side, with a timeline to set the range
+- Multi-camera exports with progress, retry, cancellation, and notifications on every view
+- Speeds from normal playback (`1x`) through `600x`, with the length of each MP4 estimated before you start
+- An export library with filters and a built-in player
 - Durable, named Daily Automations with multi-camera catch-up
 
 ## Requirements
@@ -65,7 +66,7 @@ Start the dashboard:
 ./start-web.sh
 ```
 
-Then open `http://127.0.0.1:8000`, choose cameras and a day, and select **Start export**.
+Then open `http://127.0.0.1:8000`, choose cameras and a day, and select **Start export**. Select **Load frames** to compare the first and last frame before exporting. Finished MP4s play under **Exports**, and **Daily Automations** has its own form.
 
 ## Web dashboard
 

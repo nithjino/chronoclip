@@ -1,0 +1,52 @@
+{% from "partials/icons.html" import icon %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="automations-title" tabindex="-1">Daily Automations</h1>
+    <span class="field-note">{{ icon('globe') }} {{ timezone_name }}</span>
+    <button class="secondary-button compact jump-to-form" type="button" id="jump-to-automation-form">{{ icon('plus', 18) }} New</button>
+  </div>
+  <div class="automations-layout">
+    <div id="automations-list" class="automation-list" hx-get="/partials/automations" hx-trigger="refresh" hx-swap="innerHTML">
+      <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading Daily Automations…</div>
+    </div>
+
+    <section class="panel automation-form-panel" aria-labelledby="new-automation-title">
+      <h2 id="new-automation-title">New Daily Automation</h2>
+      <p class="muted">Export each completed day at midnight, {{ timezone_name }}.</p>
+      <form
+        id="automation-form"
+        hx-disinherit="*"
+        hx-post="/actions/automations"
+        hx-target="#notifications"
+        hx-swap="innerHTML"
+        hx-disabled-elt="find button[type='submit']"
+        autocomplete="off"
+      >
+        <label class="field" for="automation-name">
+          <span>Automation name</span>
+          <input id="automation-name" name="automation_name" type="text" maxlength="120" placeholder="Front of house" required>
+        </label>
+        <fieldset class="settings-group">
+          <legend class="legend-row">Cameras <span class="muted" id="automation-selection-count">0 selected</span></legend>
+          <div id="automation-camera-picker" class="camera-tiles" hx-get="/partials/cameras" hx-trigger="load" hx-swap="innerHTML">
+            <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Finding cameras…</div>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>Playback speed</legend>
+          <div class="speed-row">
+            {% for speed in speeds %}
+              <label class="speed-option">
+                <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
+                <span>{{ speed | replace('x', '×') }}</span>
+              </label>
+            {% endfor %}
+          </div>
+          <p class="field-note">Speed is fixed once the automation is created.</p>
+        </fieldset>
+        <p class="automation-summary" id="automation-summary">{{ icon('film', 18) }} <span>Select at least one camera</span></p>
+        <button class="primary-button" type="submit">{{ icon('plus', 18) }} Create Daily Automation</button>
+      </form>
+    </section>
+  </div>
+</div>

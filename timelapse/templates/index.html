@@ -3,239 +3,89 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#0a0a0b">
     <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
     <meta name="description" content="Create and schedule UniFi Protect timelapse exports from your browser.">
-    <title>TimeLapse Web</title>
-    <link rel="icon" href="{{ url_for('static', path='/favicon.ico') }}" sizes="any">
+    <title>Create · TimeLapse</title>
+    <link rel="icon" href="{{ url_for('static', path='/favicon.svg') }}" type="image/svg+xml">
+    <link rel="icon" href="{{ url_for('static', path='/favicon.ico') }}" sizes="32x32">
     <link rel="stylesheet" href="{{ url_for('static', path='/app.css') }}?v={{ app_css_version }}">
     <script src="{{ url_for('static', path='/htmx.min.js') }}" defer></script>
     <script src="{{ url_for('static', path='/app.js') }}?v={{ app_js_version }}" defer></script>
   </head>
-  <body>
-    <div class="page-shell">
+  <body data-view="create" data-now="{{ now_local }}">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="app">
       <header class="topbar">
         {% set brand_url = '/' %}
         {% include "partials/brand.html" %}
+        <nav class="view-nav" aria-label="Views">
+          <a href="#create" data-view-link="create" aria-current="page">{{ icon('clapperboard', 20) }}<span>Create</span></a>
+          <a href="#exports" data-view-link="exports">{{ icon('layers', 20) }}<span>Exports</span><span id="exports-count" class="count" hidden></span></a>
+          <a href="#automations" data-view-link="automations">{{ icon('repeat-2', 20) }}<span>Daily Automations</span></a>
+        </nav>
         <div class="topbar-actions">
-          <div class="server-state" aria-live="polite">
+          <button class="server-button" type="button" id="server-info-button" aria-haspopup="dialog">
             <span class="live-dot" id="live-dot"></span>
-            <span id="live-label">Connecting to server</span>
-          </div>
-          <button
-            class="info-button"
-            type="button"
-            id="server-info-button"
-            aria-label="Show server information"
-            aria-haspopup="dialog"
-          >{{ icon('info') }}</button>
+            <span id="live-label" aria-live="polite">Connecting to server</span>
+            {{ icon('chevron-down') }}
+          </button>
           {% if authentication_enabled %}
-            <form method="post" action="/logout" class="logout-form">
-              <span title="{{ web_username }}">{{ web_username }}</span>
-              <button type="submit">Log out</button>
-            </form>
+            <details class="account-menu">
+              <summary aria-label="Account">{{ icon('circle-user', 24) }}</summary>
+              <div class="menu">
+                <p>Signed in as <strong title="{{ web_username }}">{{ web_username }}</strong></p>
+                <form method="post" action="/logout">
+                  <button type="submit" class="menu-item">{{ icon('log-out') }} Log out</button>
+                </form>
+              </div>
+            </details>
           {% endif %}
         </div>
       </header>
 
-      <dialog class="server-info-dialog" id="server-info-dialog" aria-labelledby="server-info-title">
-        <div class="dialog-heading">
-          <h2 id="server-info-title">Server information</h2>
-          <form method="dialog">
-            <button class="dialog-close" aria-label="Dismiss server information">{{ icon('x') }}</button>
-          </form>
-        </div>
-        <div
-          class="server-info-content"
-          hx-get="/partials/status"
-          hx-trigger="load, every 30s"
-          hx-swap="innerHTML"
-        >
-          <p class="server-info-row">Loading server information…</p>
-        </div>
-      </dialog>
-
-      <dialog class="video-player-dialog" id="video-player-dialog" aria-labelledby="video-player-title">
-        <div class="dialog-heading">
-          <h2 id="video-player-title">Play export</h2>
-          <button class="dialog-close" id="video-player-close" type="button" aria-label="Close video player">{{ icon('x') }}</button>
-        </div>
-        <div class="video-player-stage">
-          <video id="export-video-player" controls playsinline preload="metadata"></video>
-        </div>
-      </dialog>
-
-      <dialog class="automation-edit-dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">
-        <div id="automation-edit-content"></div>
-      </dialog>
-
-      <main>
-        <div id="notifications" class="notifications" aria-live="polite" aria-atomic="true"></div>
-
-        <div class="workspace-grid">
-          <section class="panel export-panel" aria-labelledby="new-export-title">
-            <h1 id="new-export-title">New export</h1>
-            <form id="export-form">
-              <section class="form-section" aria-labelledby="cameras-title">
-                <div class="field-heading">
-                  <h2 id="cameras-title">Cameras</h2>
-                  <span id="selection-count" aria-live="polite">0 selected</span>
-                  <button
-                    class="text-button"
-                    type="button"
-                    hx-get="/partials/cameras?refresh=true"
-                    hx-target="#camera-picker"
-                    hx-disabled-elt="this"
-                  >{{ icon('refresh-cw') }} Refresh</button>
-                </div>
-                <div
-                  id="camera-picker"
-                  class="camera-picker"
-                  hx-get="/partials/cameras"
-                  hx-trigger="load"
-                  hx-swap="innerHTML"
-                >
-                  <div class="loading-block">
-                    <span class="spinner" aria-hidden="true"></span>
-                    Finding cameras…
-                  </div>
-                </div>
-              </section>
-
-              <section class="form-section" aria-labelledby="range-title">
-                <div class="field-heading">
-                  <h2 id="range-title">Time range</h2>
-                  <div class="segmented-control" role="radiogroup" aria-label="Export range type">
-                    <label>
-                      <input type="radio" name="range_mode" value="full-day" checked>
-                      <span>Full day</span>
-                    </label>
-                    <label>
-                      <input type="radio" name="range_mode" value="exact">
-                      <span>Exact range</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div id="full-day-fields" class="range-fields">
-                  <label class="field">
-                    <span>Start · midnight</span>
-                    <input id="full-day-start-date" type="date" name="day" value="{{ yesterday }}" max="{{ now_local[:10] }}">
-                  </label>
-                  <label class="field">
-                    <span>End · midnight</span>
-                    <input id="full-day-end-date" type="date" value="{{ today }}" disabled>
-                  </label>
-                </div>
-
-                <div id="exact-fields" class="range-fields" hidden>
-                  <label class="field">
-                    <span>Start</span>
-                    <input type="datetime-local" name="start" value="{{ day_ago_local }}">
-                  </label>
-                  <label class="field">
-                    <span>End</span>
-                    <input type="datetime-local" name="end" value="{{ now_local }}">
-                  </label>
-                </div>
-                <p class="field-note">{{ icon('clock-3') }} Server time · {{ timezone_name }}</p>
-              </section>
-
-              <section class="form-section" aria-labelledby="timelapse-speed-title">
-                <h2 id="timelapse-speed-title">Playback speed</h2>
-                <div class="speed-row" role="radiogroup" aria-labelledby="timelapse-speed-title">
-                  {% for speed in speeds %}
-                    <label class="speed-option">
-                      <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
-                      <span>{{ speed }}</span>
-                    </label>
-                  {% endfor %}
-                </div>
-              </section>
-
-              <section class="form-section preview-section" aria-labelledby="preview-title">
-                <div class="field-heading">
-                  <h2 id="preview-title">Frame preview</h2>
-                  <select id="preview-camera" aria-label="Preview camera" disabled>
-                    <option value="">Select a camera</option>
-                  </select>
-                  <button class="secondary-button" type="button" id="load-previews" disabled>Load frames</button>
-                </div>
-                <div class="preview-grid" hidden aria-live="polite">
-                  {% for boundary in ['start', 'end'] %}
-                    <figure class="preview-card" data-boundary="{{ boundary }}">
-                      <div class="preview-frame"></div>
-                      <figcaption>{{ boundary | capitalize }} <span></span></figcaption>
-                    </figure>
-                  {% endfor %}
-                </div>
-              </section>
-
-              <button
-                class="primary-button"
-                type="button"
-                hx-post="/actions/export"
-                hx-include="closest form"
-                hx-target="#notifications"
-                hx-swap="innerHTML"
-                hx-disabled-elt="this"
-              >
-                {{ icon('film') }} Start export
-              </button>
-
-              <div class="automation-actions">
-                <label class="field" for="automation-name">
-                  <span>Automation name</span>
-                  <input id="automation-name" name="automation_name" type="text" maxlength="120" placeholder="Front doors">
-                </label>
-                <button
-                  class="secondary-button"
-                  type="button"
-                  hx-post="/actions/automations"
-                  hx-include="closest form"
-                  hx-target="#notifications"
-                  hx-swap="innerHTML"
-                  hx-disabled-elt="this"
-                >{{ icon('calendar-days') }} Create daily automation</button>
-              </div>
-            </form>
-          </section>
-
-          <div class="activity-column">
-            <section class="panel" aria-labelledby="exports-title">
-              <h2 id="exports-title">Export activity</h2>
-              <div
-                id="jobs-list"
-                tabindex="0"
-                role="region"
-                aria-labelledby="exports-title"
-                hx-get="/partials/jobs"
-                hx-trigger="load, stateChanged from:body, every 10s"
-                hx-swap="innerHTML"
-              >
-                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading exports…</div>
-              </div>
-            </section>
-
-            <section class="panel" aria-labelledby="automations-title">
-              <h2 id="automations-title">Daily automations</h2>
-              <div
-                id="automations-list"
-                hx-get="/partials/automations"
-                hx-trigger="load, stateChanged from:body, every 30s"
-                hx-swap="innerHTML"
-              >
-                <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading daily automations…</div>
-              </div>
-            </section>
-          </div>
-        </div>
+      <main id="main">
+        <section class="view view-create" id="view-create" aria-labelledby="create-title">
+          {% include "partials/view_create.html" %}
+        </section>
+        <section class="view view-exports" id="view-exports" aria-labelledby="exports-title" hidden>
+          {% include "partials/view_exports.html" %}
+        </section>
+        <section class="view view-automations" id="view-automations" aria-labelledby="automations-title" hidden>
+          {% include "partials/view_automations.html" %}
+        </section>
       </main>
 
-      <footer>
-        <span>{{ icon('lock-keyhole') }} TimeLapse runs locally. Protect credentials stay on this server.</span>
-      </footer>
+      <div id="activity" class="activity" hx-get="/partials/activity" hx-trigger="load, refresh" hx-swap="innerHTML"></div>
     </div>
+
+    <div id="notifications" class="notifications" aria-live="polite" aria-atomic="true"></div>
+    <div id="announcer" class="sr-only" aria-live="polite"></div>
+    <div id="toast-template" hidden>
+      <div class="toast" role="status">
+        {{ icon('check') }}{{ icon('circle-alert') }}
+        <p></p>
+        <button type="button" class="dismiss-toast" aria-label="Dismiss notification">{{ icon('x') }}</button>
+      </div>
+    </div>
+
+    <dialog class="dialog" id="server-info-dialog" aria-labelledby="server-info-title">
+      <div class="dialog-heading">
+        <h2 id="server-info-title">Server information</h2>
+        <form method="dialog">
+          <button class="icon-button" aria-label="Dismiss server information">{{ icon('x', 20) }}</button>
+        </form>
+      </div>
+      <div class="server-info-content" hx-get="/partials/status" hx-trigger="load, every 30s" hx-swap="innerHTML">
+        <p class="server-info-row">Loading server information…</p>
+      </div>
+      <p class="disclaimer">{{ icon('lock-keyhole') }} TimeLapse runs locally. Protect credentials stay on this server. Independent project, not affiliated with or endorsed by Ubiquiti.</p>
+    </dialog>
+
+    <dialog class="dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">
+      <div id="automation-edit-content"></div>
+    </dialog>
   </body>
 </html>

@@ -306,7 +306,7 @@ def test_camera_export_thumbnail_and_download_flow(tmp_path: Path) -> None:
     assert download.status_code == 200
     assert download.content == b"video"
     assert f'data-video-url="/exports/{job.id}/play"' in jobs_html
-    assert jobs_html.count('class="small-button play-button"') == 2
+    assert jobs_html.count('class="icon-button play-button"') == 2
     assert playback.status_code == 206
     assert playback.content == b"vid"
     assert playback.headers["content-type"] == "video/mp4"
@@ -350,9 +350,17 @@ def test_job_list_shows_size_and_playback_for_each_status(
 
     with _client(app) as client:
         job_card = client.get("/partials/jobs").text.split("Older exports")[0]
+        activity = client.get("/partials/activity").text
         playback = client.get(f"/exports/{job.id}/play")
 
     assert playback.status_code == play_status
+    if status == "running":
+        # Active jobs live in the activity strip and queue, not in the filtered history.
+        assert "Jul 20, 2026 · 08:00\u201310:00 · 120\u00d7" in activity
+        assert f"/ {file_size}" in activity
+        assert "No exports yet" not in job_card
+        assert "data-video-url" not in job_card
+        return
     assert "Jul 20, 2026 · 08:00\u201310:00 · 120x" in job_card
     assert ("data-video-url" in job_card) is (status == "completed")
     if file_size is None:
@@ -380,7 +388,7 @@ def test_full_day_web_export_uses_date_only_filename(tmp_path: Path) -> None:
         jobs_html = _wait_for_completed_jobs(client, state)
 
     job = next(iter(state.jobs.values()))
-    assert "Jul 20, 2026 · 00:00 \u2013 Jul 21, 2026 · 00:00 · 600x" in jobs_html
+    assert "Jul 20, 2026 · Full day · 600x" in jobs_html
     assert created.status_code == 200
     assert job.full_day is True
     assert job.start == datetime(2026, 7, 20, tzinfo=timezone)
@@ -1016,7 +1024,7 @@ def test_daily_artifact_can_be_downloaded_played_and_deleted_after_restart(tmp_p
         processed_day = restored_state.automations[automation.id].last_completed_day
         assert processed_day is not None
         jobs_html = client.get("/partials/jobs").text
-        assert f'href="/exports/{job.id}"' in jobs_html
+        assert f'data-download-url="/exports/{job.id}"' in jobs_html
         assert f'data-video-url="/exports/{job.id}/play"' in jobs_html
         download = client.get(f"/exports/{job.id}")
         assert download.status_code == 200
@@ -1055,10 +1063,10 @@ def test_paused_automation_is_visible_as_needing_attention(tmp_path: Path) -> No
         response = client.get("/partials/automations")
 
     assert response.status_code == 200
-    assert "Needs attention" in response.text
+    assert "Paused" in response.text
     assert ">Resume</button>" in response.text
     assert "Paused after 5 failed attempts" in response.text
-    assert "Last processed day · None yet" in response.text
+    assert "<dt>Last processed day</dt><dd>None yet</dd>" in response.text
 
 
 def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact(tmp_path: Path) -> None:
@@ -1094,11 +1102,11 @@ def test_web_cancellation_before_waiter_starts_prevents_execution(tmp_path: Path
         await state.start()
         start = datetime(2026, 7, 20, 8, tzinfo=UTC)
         jobs = await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "120x")
-        await state.cancel_or_remove_job(jobs[0].id)
+        await state.cancel_job(jobs[0].id)
         assert jobs[0].status == "cancelled"
         assert not jobs[0].output.exists()
         replacement = await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "120x")
-        await state.cancel_or_remove_job(replacement[0].id)
+        await state.cancel_job(replacement[0].id)
         await state.close()
 
     asyncio.run(exercise())
@@ -1283,3 +1291,210 @@ def test_unreachable_console_gives_an_error_message_on_every_route(
         assert response.status_code == 502
         assert "Could not load cameras" in response.text
         assert "Cannot connect to host" in response.text
+
+
+def test_dashboard_renders_three_views_and_local_brand_assets(tmp_path: Path) -> None:
+    app, _state = _app(tmp_path)
+
+    with _client(app) as client:
+        page = client.get("/").text
+        assets = [
+            client.get(f"/static/{name}")
+            for name in (
+                "favicon.svg",
+                "ibm-plex-mono-latin-400-normal.woff2",
+                "ibm-plex-mono-latin-500-normal.woff2",
+                "IBM-PLEX-MONO-LICENSE.txt",
+            )
+        ]
+
+    for view in ("create", "exports", "automations"):
+        assert f'id="view-{view}"' in page
+        assert f'href="#{view}" data-view-link="{view}"' in page
+    assert 'id="activity"' in page
+    assert "not affiliated with or endorsed by Ubiquiti" in page
+    assert all(asset.status_code == 200 for asset in assets)
+
+
+@pytest.mark.parametrize(
+    ("params", "elapsed", "error"),
+    [
+        ({"range_mode": "exact", "start": "2026-07-20T07:00", "end": "2026-07-20T19:00"}, 43200, None),
+        ({"range_mode": "exact", "start": "2026-07-20T22:00", "end": "2026-07-21T06:00"}, 28800, None),
+        ({"range_mode": "full-day", "day": "2026-11-01"}, 25 * 3600, None),
+        ({"range_mode": "full-day", "day": "2026-03-08"}, 23 * 3600, None),
+        (
+            {"range_mode": "exact", "start": "2026-07-20T19:00", "end": "2026-07-20T07:00"},
+            None,
+            "End time must be after start time.",
+        ),
+        (
+            {"range_mode": "exact", "start": "2026-07-01T00:00", "end": "2026-07-20T00:00"},
+            None,
+            "Exports are limited to 168 hours.",
+        ),
+        ({"range_mode": "full-day", "day": "not-a-day"}, None, "Export date must be a valid calendar date."),
+    ],
+)
+def test_range_summary_uses_server_parsed_boundaries(
+    tmp_path: Path, params: dict[str, str], elapsed: int | None, error: str | None
+) -> None:
+    settings = replace(_settings(tmp_path), timezone=ZoneInfo("America/New_York"))
+    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
+
+    with _client(create_app(settings, state=state)) as client:
+        summary = client.get("/api/range", params=params).json()
+
+    assert summary == {"elapsed_seconds": elapsed, "error": error}
+
+
+def _stored_job(state: WebState, job_id: str, status: JobStatus, **changes: object) -> ExportJob:
+    start = datetime(2026, 7, 20, 8, tzinfo=UTC)
+    job = ExportJob(
+        id=job_id,
+        camera=CameraInfo(id="camera-1", name="Front Door", state="CONNECTED", model="G5 Pro"),
+        start=start,
+        end=start + timedelta(hours=2),
+        speed="600x",
+        output=state.settings.output_dir / f"{job_id}.mp4",
+        status=status,
+    )
+    for name, value in changes.items():
+        setattr(job, name, value)
+    if status == "completed":
+        job.output.parent.mkdir(parents=True, exist_ok=True)
+        job.output.write_bytes(b"video")
+    state.jobs[job.id] = job
+    return job
+
+
+def test_cancel_after_completion_keeps_the_artifact_and_history(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    job = _stored_job(state, "finished01", "completed")
+
+    with _client(app) as client:
+        response = client.post(f"/actions/jobs/{job.id}/cancel")
+        missing = client.post("/actions/jobs/missing01/cancel")
+
+    assert response.status_code == 200
+    assert "Its MP4 was kept" in response.text
+    assert job.output.is_file()
+    assert state.jobs[job.id].status == "completed"
+    assert missing.status_code == 404
+
+
+def test_delete_refuses_an_active_export(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    job = _stored_job(state, "running01", "running")
+
+    with _client(app) as client:
+        response = client.delete(f"/actions/jobs/{job.id}")
+
+    assert response.status_code == 409
+    assert "Cancel this export before deleting it" in response.text
+    assert job.id in state.jobs
+
+
+def test_activity_shows_active_jobs_count_and_recent_results(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    _stored_job(state, "running01", "running", downloaded_bytes=80, total_bytes=125, bytes_per_second=4.0)
+    _stored_job(state, "queued001", "queued", error="Protect is rate limiting requests.")
+    _stored_job(state, "done00001", "completed", finished_at=state.settings.now())
+    _stored_job(state, "old000001", "failed", finished_at=state.settings.now() - timedelta(hours=1))
+
+    with _client(app) as client:
+        activity = client.get("/partials/activity").text
+
+    assert 'id="exports-count" class="count" hx-swap-oob="true" >2' in activity
+    assert "+1 more" in activity
+    assert 'max="100" value="64.0"' in activity
+    assert "Queued — rate limited" in activity
+    assert 'data-finished-id="done00001"' in activity
+    assert 'data-finished-id="old000001"' not in activity
+    assert "/actions/jobs/running01/cancel" in activity
+
+
+def test_idle_activity_hides_the_strip_and_count(tmp_path: Path) -> None:
+    app, _state = _app(tmp_path)
+
+    with _client(app) as client:
+        activity = client.get("/partials/activity").text
+
+    assert 'class="strip"' not in activity
+    assert 'id="exports-count" class="count" hx-swap-oob="true" hidden' in activity
+
+
+def test_history_filters_by_camera_overlapping_day_and_status(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    _stored_job(state, "front001", "completed")
+    _stored_job(
+        state,
+        "overnight",
+        "failed",
+        camera=CameraInfo(id="camera-2", name="Back Yard", state="CONNECTED", model="G4 Bullet"),
+        start=datetime(2026, 7, 19, 22, tzinfo=UTC),
+        end=datetime(2026, 7, 20, 2, tzinfo=UTC),
+    )
+    _stored_job(state, "active01", "running")
+
+    def listed(client: TestClient, **params: str) -> set[str]:
+        html = client.get("/partials/jobs", params=params).text
+        return {job_id for job_id in ("front001", "overnight", "active01") if f'data-play-id="{job_id}"' in html}
+
+    with _client(app) as client:
+        assert listed(client) == {"front001", "overnight"}
+        assert listed(client, camera="camera-2") == {"overnight"}
+        assert listed(client, day="2026-07-20") == {"front001", "overnight"}
+        assert listed(client, day="2026-07-19") == {"overnight"}
+        assert listed(client, status="completed") == {"front001"}
+        no_match = client.get("/partials/jobs", params={"day": "2026-01-01"}).text
+
+    assert "No exports match these filters" in no_match
+
+
+def test_export_storage_reports_usage_against_quota(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, state = _app(tmp_path)
+
+    with _client(app) as client:
+        (state.settings.output_dir / "clip.mp4").write_bytes(b"x" * 5)
+        measured = client.get("/partials/storage").text
+
+        def unreadable() -> int:
+            message = "permission denied"
+            raise WebCapacityError(message)
+
+        monkeypatch.setattr(state, "_output_storage_bytes", unreadable)
+        failed = client.get("/partials/storage").text
+
+    assert "5 bytes of 100.0 GiB used" in measured
+    assert "Usage could not be measured" in failed
+
+
+def test_next_run_uses_the_automation_timezone(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    state.settings.output_dir.mkdir(parents=True)
+    state._automation_registry.load()
+    state._automation_registry.add(
+        name="Tokyo",
+        cameras=(AutomationCamera("camera-1", "Front Door"),),
+        speed="600x",
+        output_directory=state.settings.output_dir,
+        timezone="Asia/Tokyo",
+    )
+
+    with _client(app) as client:
+        listing = client.get("/partials/automations").text
+
+    assert "at 00:00 JST" in listing
+    assert "Asia/Tokyo" in listing
+
+
+def test_progress_changes_do_not_mark_lists_changed(tmp_path: Path) -> None:
+    state = WebState(_settings(tmp_path), camera_loader=_cameras)
+    job = _stored_job(state, "running01", "running")
+    version, list_version = state.version, state.list_version
+
+    state._report_progress(job, DownloadProgress(5, 10, 5.0, 1.0))
+
+    assert state.version == version + 1
+    assert state.list_version == list_version
