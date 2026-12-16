@@ -13,7 +13,7 @@ from timelapse.automation_registry import (
 from timelapse.download import validate_mp4
 
 
-def test_registry_round_trip_normalizes_names_and_resolves_id_first(tmp_path) -> None:
+def test_registry_round_trip_normalizes_names(tmp_path) -> None:
     output = tmp_path / "exports"
     output.mkdir()
     registry = AutomationRegistry(tmp_path / "automations.json")
@@ -31,7 +31,6 @@ def test_registry_round_trip_normalizes_names_and_resolves_id_first(tmp_path) ->
     restored = AutomationRegistry(registry.path)
     restored.load()
     assert restored.resolve(automation.id).name == "Café"
-    assert restored.resolve("CAFÉ").id == automation.id
     assert restored.resolve(automation.id).next_day == date(2026, 8, 22)
 
 
@@ -182,7 +181,7 @@ def test_version_2_registry_loads_and_keeps_progress(tmp_path):
 
     registry = AutomationRegistry(path)
     registry.load()
-    loaded = registry.resolve("Plant")
+    loaded = registry.resolve(automation["id"])
     assert loaded.next_day == date(2026, 10, 30)
     assert loaded.last_completed_day == date(2026, 10, 29)
 

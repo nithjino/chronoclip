@@ -563,6 +563,13 @@ class WebState:
         self._changed()
         return automation
 
+    async def skip_automation_days(self, automation_id: str, resume_day: date) -> DailyAutomation:
+        """Skip a paused automation's pending days before resume_day without exporting them, then resume."""
+        automation = self._automation_registry.skip_to(automation_id, resume_day, now=self.settings.now())
+        self._start_automation_task(automation.id)
+        self._changed()
+        return automation
+
     def _job_spec(self, job: ExportJob, config: Config) -> ExportJobSpec:
         """Describe a manual export using the coordinator-provided output."""
 
@@ -670,12 +677,14 @@ class WebState:
             message = "The export queue is full. Wait for an active export to finish and try again."
             raise WebCapacityError(message)
 
+        # Same rule as Daily Automations: an export's size is unknown until it is on disk.
         quota_bytes = self.settings.web_storage_quota_mib * MEBIBYTE
         usage_bytes = await asyncio.to_thread(self._output_storage_bytes)
-        per_job_bytes = self.settings.max_download_mib * MEBIBYTE or quota_bytes
-        reserved_bytes = sum(not job.terminal for job in self._coordinator.jobs) * per_job_bytes
-        if usage_bytes + reserved_bytes + requested_jobs * per_job_bytes > quota_bytes:
-            message = "The configured export storage quota cannot reserve space for this request."
+        if usage_bytes >= quota_bytes:
+            message = (
+                f"The export storage quota is full ({format_bytes(usage_bytes)} of {format_bytes(quota_bytes)}). "
+                "Delete old exports and try again."
+            )
             raise WebCapacityError(message)
 
     def _output_storage_bytes(self) -> int:
@@ -852,3 +861,7 @@ class WebState:
         finally:
             with suppress(FileNotFoundError):
                 probe.unlink()
+        # A hard kill mid-download leaves its hidden temporary file, which still counts toward the quota.
+        for leftover in directory.glob(".*.part"):
+            with suppress(OSError):
+                leftover.unlink()

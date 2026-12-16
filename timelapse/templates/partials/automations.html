@@ -51,6 +51,29 @@
                 hx-swap="innerHTML"
                 hx-disabled-elt="this"
               >{{ icon('play') }}{% if automation.status == 'stopped' %}Start{% else %}Resume{% endif %}</button>
+              {% if automation.status == 'paused' %}
+                <form
+                  class="skip-form"
+                  hx-post="/actions/automations/{{ automation.id }}/skip"
+                  hx-target="#notifications"
+                  hx-swap="innerHTML"
+                  hx-disabled-elt="find button"
+                  hx-confirm="Skip every day before the chosen date, starting with {{ automation.next_day | date }}? Their exports will not be made."
+                >
+                  <label class="filter">
+                    {{ icon('calendar', 18) }}<span class="sr-only">Resume from</span>
+                    <input
+                      type="date"
+                      name="resume_day"
+                      value="{{ automation.next_day | add_days(1) }}"
+                      min="{{ automation.next_day | add_days(1) }}"
+                      max="{{ automation | local_today }}"
+                      required
+                    >
+                  </label>
+                  <button class="small-button" type="submit">{{ icon('chevron-right') }}Skip to date</button>
+                </form>
+              {% endif %}
             {% else %}
               <button
                 class="small-button"

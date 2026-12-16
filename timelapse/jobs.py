@@ -114,13 +114,8 @@ class ExportJobCoordinator:
 
     @property
     def jobs(self) -> tuple[CoordinatorJob, ...]:
-        """Return all jobs in submission order."""
+        """Return unfinished jobs in submission order; callers keep the jobs they submitted."""
         return tuple(self._jobs.values())
-
-    @property
-    def active_count(self) -> int:
-        """Return jobs whose operation has started."""
-        return sum(job.status == "running" for job in self._jobs.values())
 
     async def submit(
         self,
@@ -248,6 +243,7 @@ class ExportJobCoordinator:
         job.error = error
         job.finished_at = self._now()
         self._claims.pop(self._output_key(job.output), None)
+        self._jobs.pop(job.id, None)
         self._job_finished.set()
         self._job_finished = asyncio.Event()
         try:

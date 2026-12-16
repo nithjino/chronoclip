@@ -433,6 +433,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     templates.env.filters["job_range"] = lambda job: _format_job_range(job, configured_settings)
     templates.env.filters["job_status"] = _job_status
     templates.env.filters["next_run"] = lambda schedule: _schedule_next_run(schedule, configured_settings)
+    templates.env.filters["add_days"] = lambda value, days: value + timedelta(days=days)
+    templates.env.filters["local_today"] = lambda automation: datetime.now(ZoneInfo(automation.timezone)).date()
     templates.env.globals["timelapse_version"] = __version__
     templates.env.globals["app_css_version"] = APP_CSS_VERSION
     templates.env.globals["app_js_version"] = APP_JS_VERSION
@@ -806,6 +808,16 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=400)
         return message_response(request, "Daily Automation started.")
+
+    @application.post("/actions/automations/{automation_id}/skip", response_class=HTMLResponse)
+    async def skip_automation_days(request: Request, automation_id: SCHEDULE_ID) -> Response:
+        try:
+            form = await request.form()
+            resume_day = date.fromisoformat(_required_form_value(form, "resume_day", "Resume date"))
+            automation = await web_state.skip_automation_days(automation_id, resume_day)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=400)
+        return message_response(request, f"Daily Automation resumed from {_format_date(automation.next_day)}.")
 
     @application.post("/actions/automations/{automation_id}/stop", response_class=HTMLResponse)
     async def stop_automation(request: Request, automation_id: SCHEDULE_ID) -> Response:
