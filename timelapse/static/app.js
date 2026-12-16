@@ -1,6 +1,11 @@
 (() => {
   "use strict";
 
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const VIEWS = { create: "Create", exports: "Exports", automations: "Daily Automations" };
+  const LOGIN_URL = "/login?next=%2F";
+
   document.body.addEventListener("htmx:beforeSwap", (event) => {
     const status = event.detail.xhr.status;
     if (status >= 400 && status < 600 && event.detail.xhr.responseText) {
@@ -8,30 +13,88 @@
     }
   });
 
-  const form = document.querySelector("#export-form");
-  const selectionCount = document.querySelector("#selection-count");
-  const fullDayFields = document.querySelector("#full-day-fields");
-  const exactFields = document.querySelector("#exact-fields");
-  const fullDayStartDate = document.querySelector("#full-day-start-date");
-  const fullDayEndDate = document.querySelector("#full-day-end-date");
-  const previewButton = document.querySelector("#load-previews");
-  const previewGrid = document.querySelector(".preview-grid");
-  const previewCamera = document.querySelector("#preview-camera");
-  const liveDot = document.querySelector("#live-dot");
-  const liveLabel = document.querySelector("#live-label");
-  const serverInfoButton = document.querySelector("#server-info-button");
-  const serverInfoDialog = document.querySelector("#server-info-dialog");
-  const videoPlayerDialog = document.querySelector("#video-player-dialog");
-  const automationEditDialog = document.querySelector("#automation-edit-dialog");
-  const videoPlayerClose = document.querySelector("#video-player-close");
-  const videoPlayerTitle = document.querySelector("#video-player-title");
-  const exportVideoPlayer = document.querySelector("#export-video-player");
-  const previewTimers = { start: null, end: null };
-  const previewControllers = { start: null, end: null };
-  const previewDirty = { start: false, end: false };
-  const previewCache = new Map();
-  const previewDebounceMilliseconds = 350;
-  let previewsActivated = false;
+  // ---------- Notifications ----------
+  const notifications = $("#notifications");
+  const announcer = $("#announcer");
+
+  // Success toasts clear themselves so they never keep covering controls; errors stay until dismissed.
+  function dismissLater(element) {
+    if (element?.classList.contains("toast-success")) setTimeout(() => element.remove(), 6000);
+  }
+
+  // Same markup as partials/message.html, built from its icons in #toast-template.
+  function toast(kind, text) {
+    const element = $("#toast-template .toast").cloneNode(true);
+    element.classList.add(`toast-${kind}`);
+    $(kind === "error" ? ".icon-check" : ".icon-circle-alert", element).remove();
+    $("p", element).textContent = text;
+    notifications.replaceChildren(element);
+    dismissLater(element);
+  }
+
+  // ---------- Views ----------
+  let currentView = null;
+  const staleLists = new Set();
+  const videoPlayer = $("#export-video-player");
+
+  function showView(requested, { focus }) {
+    const name = requested in VIEWS ? requested : "create";
+    if (name === currentView) return;
+    const previous = currentView;
+    currentView = name;
+    document.body.dataset.view = name;
+    for (const view of Object.keys(VIEWS)) $(`#view-${view}`).hidden = view !== name;
+    for (const link of $$("[data-view-link]")) {
+      if (link.dataset.viewLink === name) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    document.title = `${VIEWS[name]} · TimeLapse`;
+    if (previous === "exports") videoPlayer?.pause();
+    if (previous === "create") setExpanded(false);
+    for (const selector of Array.from(staleLists)) refreshList(selector);
+    if (focus) $(`#${name}-title`)?.focus();
+  }
+
+  window.addEventListener("hashchange", () => showView(location.hash.slice(1), { focus: true }));
+
+  // ---------- Live updates ----------
+  // Lists refresh only while visible; hidden ones are marked stale and load when shown.
+  function refreshList(selector) {
+    const element = $(selector);
+    if (!element || !window.htmx) return;
+    if (element.closest("[hidden]")) {
+      staleLists.add(selector);
+      return;
+    }
+    staleLists.delete(selector);
+    window.htmx.trigger(element, "refresh");
+  }
+
+  let activityTimer = null;
+  let activityPending = false;
+  function refreshActivity() {
+    if (activityTimer) {
+      activityPending = true;
+      return;
+    }
+    if (window.htmx) window.htmx.trigger("#activity", "refresh");
+    activityTimer = setTimeout(() => {
+      activityTimer = null;
+      if (activityPending) {
+        activityPending = false;
+        refreshActivity();
+      }
+    }, 1000);
+  }
+
+  function refreshAll() {
+    refreshActivity();
+    refreshList("#jobs-list");
+    refreshList("#automations-list");
+  }
+
+  const liveDot = $("#live-dot");
+  const liveLabel = $("#live-label");
   let serverConnected = false;
   let storageLow = false;
 
@@ -43,316 +106,808 @@
     if (liveLabel) liveLabel.textContent = storageLow ? "Low disk space" : "Server connected";
   }
 
-  function updateStorageState(container) {
-    const storageStatus = container?.querySelector?.("#host-storage-status");
-    if (!storageStatus) return;
-    storageLow = storageStatus.dataset.storageLow === "true";
-    renderConnectedState();
-  }
-
-  function selectedCameras() {
-    return Array.from(form?.querySelectorAll('input[name="camera_ids"]:checked') ?? []);
-  }
-
-  function updateSelectionCount() {
-    const count = selectedCameras().length;
-    if (selectionCount) {
-      selectionCount.textContent = `${count} selected`;
-    }
-  }
-
-  function updatePreviewCameraOptions() {
-    if (!previewCamera) return;
-    const cameras = selectedCameras();
-    const previousCameraId = previewCamera.value;
-    previewCamera.replaceChildren();
-    previewButton.disabled = previewCamera.disabled = !cameras.length;
-    if (!cameras.length) {
-      previewCamera.append(new Option("Select a camera", ""));
-    }
-    for (const camera of cameras) {
-      previewCamera.append(new Option(camera.dataset.cameraName || camera.value, camera.value));
-    }
-    if (cameras.some((camera) => camera.value === previousCameraId)) {
-      previewCamera.value = previousCameraId;
-    }
-    if (previewsActivated && previewCamera.value !== previousCameraId) {
-      loadPreviews();
-    }
-  }
-
-  function updateRangeMode() {
-    const mode = form?.querySelector('input[name="range_mode"]:checked')?.value;
-    if (fullDayFields && exactFields) {
-      fullDayFields.hidden = mode !== "full-day";
-      exactFields.hidden = mode !== "exact";
-    }
-  }
-
-  function updateFullDayEnd() {
-    if (!fullDayStartDate.value) {
-      fullDayEndDate.value = "";
-      return;
-    }
-    const [year, month, day] = fullDayStartDate.value.split("-").map(Number);
-    const end = new Date(Date.UTC(year, month - 1, day + 1));
-    fullDayEndDate.value = end.toISOString().slice(0, 10);
-  }
-
-  function boundaryTimestamps() {
-    const mode = form?.querySelector('input[name="range_mode"]:checked')?.value;
-    if (mode === "exact") {
-      return {
-        start: form?.querySelector('input[name="start"]')?.value,
-        end: form?.querySelector('input[name="end"]')?.value,
-      };
-    }
-    // Keep server wall times independent of the browser's timezone.
-    return {
-      start: fullDayStartDate.value && `${fullDayStartDate.value}T00:00:00`,
-      end: fullDayEndDate.value && `${fullDayEndDate.value}T00:00:00`,
-    };
-  }
-
-  function showPreviewImage(card, blob, source, timestamp) {
-    const frame = card.querySelector(".preview-frame");
-    const caption = card.querySelector("figcaption span");
-    const image = document.createElement("img");
-    image.alt = `${card.dataset.boundary} camera preview`;
-    image.src = URL.createObjectURL(blob);
-    frame.replaceChildren(image);
-    caption.textContent = source === "live" ? "Live fallback" : timestamp.slice(0, 16).replace("T", " ");
-  }
-
-  async function loadPreview(card, cameraId, timestamp, controller) {
-    const frame = card.querySelector(".preview-frame");
-    const boundary = card.dataset.boundary;
-    const cacheKey = `${cameraId}|${timestamp}`;
-    const cached = previewCache.get(cacheKey);
-    if (cached) {
-      showPreviewImage(card, cached.blob, cached.source, timestamp);
-      if (previewControllers[boundary] === controller) {
-        previewControllers[boundary] = null;
-      }
-      return;
-    }
-    frame.textContent = "Loading…";
-    try {
-      const response = await fetch(
-        `/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(timestamp)}`,
-        { headers: { Accept: "image/jpeg" }, signal: controller.signal },
-      );
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-      const blob = await response.blob();
-      const source = response.headers.get("X-TimeLapse-Thumbnail-Source");
-      if (source !== "live") previewCache.set(cacheKey, { blob, source });
-      showPreviewImage(card, blob, source, timestamp);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
-      }
-      const message = error instanceof Error ? error.message : "Preview unavailable";
-      frame.textContent = message;
-    } finally {
-      if (previewControllers[boundary] === controller) {
-        previewControllers[boundary] = null;
-      }
-    }
-  }
-
-  function loadPreviewBoundary(boundary, refresh = false) {
-    const cameraId = previewCamera?.value;
-    const timestamps = boundaryTimestamps();
-    const card = document.querySelector(`.preview-card[data-boundary="${boundary}"]`);
-    const frame = card?.querySelector(".preview-frame");
-    if (!card || !frame) return;
-
-    previewControllers[boundary]?.abort();
-    previewControllers[boundary] = null;
-    const oldImage = frame.querySelector("img");
-    if (oldImage) URL.revokeObjectURL(oldImage.src);
-    frame.replaceChildren();
-    card.querySelector("figcaption span").textContent = "";
-    if (!cameraId) return;
-    if (!timestamps[boundary]) {
-      frame.textContent = "Select a time range";
-      return;
-    }
-    if (refresh) previewCache.delete(`${cameraId}|${timestamps[boundary]}`);
-
-    const controller = new AbortController();
-    previewControllers[boundary] = controller;
-    void loadPreview(card, cameraId, timestamps[boundary], controller);
-  }
-
-  function schedulePreview(boundary) {
-    if (!previewsActivated) return;
-    clearTimeout(previewTimers[boundary]);
-    previewTimers[boundary] = setTimeout(() => {
-      previewTimers[boundary] = null;
-      loadPreviewBoundary(boundary);
-    }, previewDebounceMilliseconds);
-  }
-
-  function previewBoundariesForInput(target) {
-    if (target.matches('input[name="start"]')) return ["start"];
-    if (target.matches('input[name="end"]')) return ["end"];
-    if (target.matches('input[name="day"]')) return ["start", "end"];
-    return [];
-  }
-
-  function markPreviewDirty(target) {
-    if (!previewsActivated) return;
-    for (const boundary of previewBoundariesForInput(target)) {
-      previewDirty[boundary] = true;
-    }
-  }
-
-  function refreshDirtyPreviews(target) {
-    for (const boundary of previewBoundariesForInput(target)) {
-      if (!previewDirty[boundary]) continue;
-      previewDirty[boundary] = false;
-      schedulePreview(boundary);
-    }
-  }
-
-  function loadPreviews(refresh = false) {
-    previewsActivated = true;
-    previewGrid.hidden = !previewCamera.value;
-    previewButton.textContent = previewGrid.hidden ? "Load frames" : "Refresh frames";
-    for (const boundary of ["start", "end"]) {
-      clearTimeout(previewTimers[boundary]);
-      previewTimers[boundary] = null;
-      previewDirty[boundary] = false;
-      loadPreviewBoundary(boundary, refresh);
-    }
-  }
-
-  function resetVideoPlayer() {
-    if (!exportVideoPlayer) return;
-    exportVideoPlayer.pause();
-    exportVideoPlayer.removeAttribute("src");
-    exportVideoPlayer.load();
-  }
-
-  function closeVideoPlayer() {
-    if (videoPlayerDialog?.open) {
-      videoPlayerDialog.close();
-    } else {
-      resetVideoPlayer();
-    }
-  }
-
-  function openVideoPlayer(button) {
-    const videoUrl = button.dataset.videoUrl;
-    if (!videoUrl || !videoPlayerDialog || !exportVideoPlayer) return;
-    if (videoPlayerTitle) {
-      videoPlayerTitle.textContent = button.dataset.videoTitle || "Play export";
-    }
-    exportVideoPlayer.src = videoUrl;
-    videoPlayerDialog.showModal();
-    void exportVideoPlayer.play().catch(() => {
-      // Native controls remain available when autoplay is unavailable.
+  function connectEvents() {
+    const events = new EventSource("/api/events");
+    events.addEventListener("open", () => {
+      serverConnected = true;
+      renderConnectedState();
+    });
+    events.addEventListener("state", refreshAll);
+    events.addEventListener("progress", refreshActivity);
+    events.addEventListener("error", () => {
+      serverConnected = false;
+      liveDot?.classList.remove("online", "storage-low");
+      liveDot?.classList.add("offline");
+      if (liveLabel) liveLabel.textContent = "Reconnecting";
     });
   }
 
-  document.addEventListener("change", (event) => {
-    if (event.target.matches('input[name="camera_ids"]')) {
-      updateSelectionCount();
-      updatePreviewCameraOptions();
+  // Polling fallback while the event stream is down.
+  setInterval(() => {
+    if (!serverConnected) refreshAll();
+  }, 10000);
+
+  const seenFinished = new Set();
+  let activityLoaded = false;
+  function announceFinished(container) {
+    for (const item of $$("[data-finished-id]", container)) {
+      const id = item.dataset.finishedId;
+      if (seenFinished.has(id)) continue;
+      seenFinished.add(id);
+      if (!activityLoaded) continue;
+      announcer.textContent = item.textContent;
+      toast(item.dataset.kind, item.textContent);
     }
-    if (event.target.matches('input[name="range_mode"]')) {
+    activityLoaded = true;
+  }
+
+  async function checkedFetch(url, options) {
+    const response = await fetch(url, options);
+    if (response.status === 401) {
+      location.href = LOGIN_URL;
+      throw new DOMException("Login required", "AbortError");
+    }
+    return response;
+  }
+
+  // ---------- Create: cameras ----------
+  const form = $("#export-form");
+  const sidebarCloseButton = $("#sidebar-close");
+  const sidebarOpenButton = $("#sidebar-open");
+  const drawerButton = $("#camera-drawer-button");
+  const phoneQuery = window.matchMedia("(max-width: 859px)");
+  let sidebarReturnFocus = null;
+
+  function setSidebar(open, { returnFocus = true } = {}) {
+    form.dataset.sidebar = open ? "open" : "closed";
+    for (const button of [sidebarCloseButton, sidebarOpenButton, drawerButton]) {
+      button?.setAttribute("aria-expanded", String(open));
+    }
+    $("#sidebar-backdrop").hidden = !(open && phoneQuery.matches);
+    if (open && phoneQuery.matches) {
+      sidebarReturnFocus = document.activeElement;
+      $("#cameras-title").setAttribute("tabindex", "-1");
+      $("#cameras-title").focus();
+    } else if (!open && returnFocus) {
+      (phoneQuery.matches ? sidebarReturnFocus || drawerButton : sidebarOpenButton)?.focus();
+    }
+  }
+
+  sidebarCloseButton?.addEventListener("click", () => setSidebar(false));
+  sidebarOpenButton?.addEventListener("click", () => {
+    setSidebar(true);
+    sidebarCloseButton.focus();
+  });
+  drawerButton?.addEventListener("click", () => setSidebar(true));
+  $("#sidebar-backdrop")?.addEventListener("click", () => setSidebar(false));
+  phoneQuery.addEventListener("change", () => setSidebar(!phoneQuery.matches && window.innerWidth >= 1100, { returnFocus: false }));
+
+  function cameraInputs(root = form) {
+    return $$('input[name="camera_ids"]', root);
+  }
+  function selectedCameras() {
+    return cameraInputs().filter((input) => input.checked);
+  }
+
+  function updateSelection() {
+    const all = cameraInputs();
+    const selected = selectedCameras();
+    $("#selection-count").textContent = all.length ? `${selected.length} of ${all.length} selected` : "0 selected";
+    const selectAll = $("#select-all");
+    selectAll.hidden = !all.length;
+    selectAll.textContent = all.length && selected.length === all.length ? "Clear" : "Select all";
+    $("#camera-summary-name").textContent = selected.length
+      ? selected.map((input) => input.dataset.cameraName).join(", ")
+      : "Choose cameras";
+    $("#camera-summary-count").textContent = `${selected.length} selected`;
+    updatePreviewCameraOptions();
+    updateEstimate();
+  }
+
+  $("#select-all")?.addEventListener("click", () => {
+    const all = cameraInputs();
+    const select = selectedCameras().length !== all.length;
+    for (const input of all) input.checked = select;
+    updateSelection();
+  });
+
+  // Camera list thumbnails: lazy, cached, and at most two requests at a time.
+  const thumbnailUrls = new Map();
+  const thumbnailQueue = [];
+  let thumbnailsActive = 0;
+  const thumbnailObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        thumbnailObserver.unobserve(entry.target);
+        thumbnailQueue.push(entry.target.dataset.cameraId);
+      }
+      pumpThumbnails();
+    },
+    { rootMargin: "80px" },
+  );
+
+  function showCameraThumbnails(cameraId) {
+    const url = thumbnailUrls.get(cameraId);
+    if (!url) return;
+    for (const slot of $$(".camera-thumb[data-camera-id]")) {
+      if (slot.dataset.cameraId !== cameraId || slot.querySelector("img")) continue;
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = url;
+      slot.append(image);
+    }
+  }
+
+  function pumpThumbnails() {
+    while (thumbnailsActive < 2 && thumbnailQueue.length) {
+      const cameraId = thumbnailQueue.shift();
+      if (thumbnailUrls.has(cameraId)) {
+        showCameraThumbnails(cameraId);
+        continue;
+      }
+      thumbnailsActive += 1;
+      thumbnailUrls.set(cameraId, "");
+      const timestamp = document.body.dataset.now;
+      checkedFetch(`/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(timestamp)}`)
+        .then((response) => (response.ok ? response.blob() : null))
+        .then((blob) => {
+          if (blob) thumbnailUrls.set(cameraId, URL.createObjectURL(blob));
+          showCameraThumbnails(cameraId);
+        })
+        .catch(() => {})
+        .finally(() => {
+          thumbnailsActive -= 1;
+          pumpThumbnails();
+        });
+    }
+  }
+
+  function observeThumbnails(root) {
+    for (const slot of $$(".camera-thumb[data-camera-id]", root)) {
+      if (thumbnailUrls.get(slot.dataset.cameraId)) showCameraThumbnails(slot.dataset.cameraId);
+      else thumbnailObserver.observe(slot);
+    }
+  }
+
+  $("#refresh-cameras")?.addEventListener("click", () => {
+    for (const url of thumbnailUrls.values()) if (url) URL.revokeObjectURL(url);
+    thumbnailUrls.clear();
+    for (const slot of $$(".camera-thumb img")) slot.remove();
+  });
+
+  // ---------- Create: range fields ----------
+  const fullDayFields = $("#full-day-fields");
+  const exactFields = $("#exact-fields");
+  const dayInput = $("#full-day-date");
+  const startDate = $("#start-date");
+  const startTime = $("#start-time");
+  const endDate = $("#end-date");
+  const endTime = $("#end-time");
+  const startValue = $("#start-value");
+  const endValue = $("#end-value");
+
+  function rangeMode() {
+    return $('input[name="range_mode"]:checked', form)?.value;
+  }
+
+  function addDays(isoDate, days) {
+    const [year, month, day] = isoDate.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+  }
+
+  function formatDay(isoDate) {
+    if (!isoDate) return "";
+    const [year, month, day] = isoDate.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {
+      timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric",
+    });
+  }
+
+  const pad = (value) => String(value).padStart(2, "0");
+  const minutesToTime = (minutes) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  function timeToMinutes(value) {
+    const [hours, minutes] = (value || "").split(":").map(Number);
+    return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
+  }
+
+  function syncExactValues() {
+    startValue.value = startDate.value && startTime.value ? `${startDate.value}T${startTime.value}` : "";
+    endValue.value = endDate.value && endTime.value ? `${endDate.value}T${endTime.value}` : "";
+  }
+
+  // Wall times in the server timezone, independent of the browser's timezone.
+  function boundaryTimestamps() {
+    if (rangeMode() === "exact") {
+      return { start: startValue.value && `${startValue.value}:00`, end: endValue.value && `${endValue.value}:00` };
+    }
+    return {
+      start: dayInput.value && `${dayInput.value}T00:00:00`,
+      end: dayInput.value && `${addDays(dayInput.value, 1)}T00:00:00`,
+    };
+  }
+
+  function updateRangeMode() {
+    const exact = rangeMode() === "exact";
+    fullDayFields.hidden = exact;
+    exactFields.hidden = !exact;
+  }
+
+  // ---------- Create: timeline ruler ----------
+  const ruler = $("#ruler");
+  const rulerStart = $("#ruler-start");
+  const rulerEnd = $("#ruler-end");
+  const rulerNote = $("#ruler-note");
+  const rulerStep = 5;
+
+  function renderRuler(startMinutes, endMinutes) {
+    rulerStart.value = String(startMinutes);
+    rulerEnd.value = String(endMinutes);
+    ruler.style.setProperty("--start", `${(startMinutes / 1440) * 100}%`);
+    ruler.style.setProperty("--end", `${(endMinutes / 1440) * 100}%`);
+    $("#ruler-start-label").textContent = minutesToTime(startMinutes);
+    $("#ruler-end-label").textContent = minutesToTime(endMinutes);
+    rulerStart.setAttribute("aria-valuetext", minutesToTime(startMinutes));
+    rulerEnd.setAttribute("aria-valuetext", endMinutes === 1440 ? "24:00, midnight" : minutesToTime(endMinutes));
+  }
+
+  // Show the ruler only for ranges inside one displayed day; never clamp other ranges to it.
+  function syncRulerFromFields() {
+    let day = dayInput.value;
+    let startMinutes = 0;
+    let endMinutes = 1440;
+    let representable = Boolean(day);
+    let note = "";
+    if (rangeMode() === "exact") {
+      day = startDate.value;
+      startMinutes = timeToMinutes(startTime.value);
+      const sameDay = endDate.value === day;
+      const nextMidnight = day && endDate.value === addDays(day, 1) && endTime.value === "00:00";
+      endMinutes = nextMidnight ? 1440 : timeToMinutes(endTime.value);
+      const complete = Boolean(day && endDate.value) && startMinutes !== null && endMinutes !== null;
+      // Ranges ending before they start get the server's error instead of a note.
+      if (complete && !sameDay && !nextMidnight && endDate.value > day) {
+        note = "This range covers more than one day. Use the start and end fields to adjust it.";
+      } else if (complete && endMinutes > startMinutes && (startMinutes % rulerStep || endMinutes % rulerStep)) {
+        note = "The timeline moves in 5-minute steps. Use the time fields to adjust this range.";
+      }
+      representable = complete && (sameDay || nextMidnight) && endMinutes > startMinutes && !note;
+    }
+    $("#timeline-date").textContent = formatDay(day);
+    ruler.hidden = !representable;
+    $("#ruler-note-text").textContent = note;
+    rulerNote.hidden = !note;
+    if (representable) renderRuler(startMinutes, endMinutes);
+  }
+
+  function onRulerInput(event) {
+    let startMinutes = Number(rulerStart.value);
+    let endMinutes = Number(rulerEnd.value);
+    if (startMinutes > endMinutes - rulerStep) {
+      if (event.target === rulerStart) startMinutes = endMinutes - rulerStep;
+      else endMinutes = startMinutes + rulerStep;
+    }
+    if (rangeMode() !== "exact") {
+      const day = dayInput.value;
+      $('input[name="range_mode"][value="exact"]', form).checked = true;
+      startDate.value = day;
       updateRangeMode();
-      schedulePreview("start");
-      schedulePreview("end");
     }
-    if (event.target.matches('input[name="day"]')) {
-      updateFullDayEnd();
+    const day = startDate.value;
+    startTime.value = minutesToTime(startMinutes);
+    endDate.value = endMinutes === 1440 ? addDays(day, 1) : day;
+    endTime.value = minutesToTime(endMinutes % 1440);
+    syncExactValues();
+    renderRuler(startMinutes, endMinutes);
+    markFramesDirty(event.target === rulerStart ? ["start"] : ["end"]);
+    scheduleSummary();
+  }
+
+  rulerStart.addEventListener("input", onRulerInput);
+  rulerEnd.addEventListener("input", onRulerInput);
+  rulerStart.addEventListener("change", () => refreshDirtyFrames());
+  rulerEnd.addEventListener("change", () => refreshDirtyFrames());
+
+  // ---------- Create: range summary and estimate ----------
+  let elapsedSeconds = null;
+  let summaryController = null;
+  let summaryTimer = null;
+
+  function formatClock(totalSeconds) {
+    const seconds = Math.round(totalSeconds);
+    return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+  }
+
+  function formatDuration(totalSeconds, { short = false } = {}) {
+    const seconds = Math.round(totalSeconds);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const rest = seconds % 60;
+    const parts = [];
+    if (hours) parts.push(short ? `${hours} hr` : `${hours} hour${hours === 1 ? "" : "s"}`);
+    if (minutes) parts.push(`${minutes} min`);
+    if (rest && (short || !hours)) parts.push(`${rest} sec`);
+    return parts.join(" ") || "0 sec";
+  }
+
+  function speedMultiplier(root) {
+    return Number.parseInt($('input[name="speed"]:checked', root)?.value ?? "", 10) || null;
+  }
+
+  function updateEstimate() {
+    const cameras = selectedCameras();
+    const multiplier = speedMultiplier(form);
+    const estimate = $("#estimate");
+    const detail = $("#estimate-detail");
+    estimate.textContent = elapsedSeconds && multiplier ? formatClock(elapsedSeconds / multiplier) : "--:--:--";
+    if (!cameras.length) {
+      detail.textContent = "Select at least one camera";
+    } else if (cameras.length === 1) {
+      detail.textContent = `1 MP4 · ${cameras[0].dataset.cameraName}`;
+    } else {
+      detail.textContent = `${cameras.length} MP4s · one per camera`;
     }
-    if (previewBoundariesForInput(event.target).length) {
-      markPreviewDirty(event.target);
+    $("#start-export-label").textContent = cameras.length > 1 ? `Start ${cameras.length} exports` : "Start export";
+  }
+
+  async function loadSummary() {
+    summaryController?.abort();
+    const controller = new AbortController();
+    summaryController = controller;
+    const params = new URLSearchParams({
+      range_mode: rangeMode(), day: dayInput.value, start: startValue.value, end: endValue.value,
+    });
+    try {
+      const response = await checkedFetch(`/api/range?${params}`, { signal: controller.signal });
+      const summary = await response.json();
+      elapsedSeconds = summary.elapsed_seconds;
+      $("#range-duration").textContent = elapsedSeconds ? `${formatDuration(elapsedSeconds)} selected` : "No valid range";
+      const rangeError = $("#range-error");
+      rangeError.textContent = summary.error || "";
+      rangeError.hidden = !summary.error;
+      updateEstimate();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        $("#range-duration").textContent = "Range unavailable";
+      }
+    }
+  }
+
+  function scheduleSummary() {
+    clearTimeout(summaryTimer);
+    summaryTimer = setTimeout(loadSummary, 250);
+  }
+
+  // ---------- Create: comparison viewer ----------
+  const viewer = $("#viewer");
+  const stage = $("#stage");
+  const previewCamera = $("#preview-camera");
+  const loadFramesButton = $("#load-frames");
+  const refreshFramesButton = $("#load-previews");
+  const compareRange = $("#compare-range");
+  const frameTimers = { start: null, end: null };
+  const frameControllers = { start: null, end: null };
+  const frameDirty = { start: false, end: false };
+  const frameCache = new Map();
+  const frameDebounceMilliseconds = 350;
+  let framesActivated = false;
+
+  function updatePreviewCameraOptions() {
+    const selected = selectedCameras();
+    const choices = selected.length ? selected : cameraInputs();
+    const previous = previewCamera.value;
+    previewCamera.replaceChildren();
+    for (const input of choices) previewCamera.append(new Option(input.dataset.cameraName || input.value, input.value));
+    if (!choices.length) previewCamera.append(new Option("No camera", ""));
+    if (choices.some((input) => input.value === previous)) previewCamera.value = previous;
+    previewCamera.disabled = !choices.length;
+    loadFramesButton.disabled = refreshFramesButton.disabled = !choices.length;
+    $("#viewer-empty-text").textContent = choices.length
+      ? "Load the start and end frames to compare them"
+      : "Select a camera to compare its start and end frames";
+    if (framesActivated && previewCamera.value !== previous) loadFrames();
+  }
+
+  function frameElement(boundary) {
+    return $(`.frame-${boundary}`, viewer);
+  }
+
+  function clearFrame(boundary) {
+    const frame = frameElement(boundary);
+    frameControllers[boundary]?.abort();
+    frameControllers[boundary] = null;
+    const image = $("img", frame);
+    if (image) {
+      if (!image.dataset.cached) URL.revokeObjectURL(image.src);
+      image.remove();
+    }
+    $(".frame-note", frame).textContent = "";
+    frame.classList.remove("loading", "live");
+  }
+
+  function showFrame(boundary, entry, timestamp) {
+    const frame = frameElement(boundary);
+    clearFrame(boundary);
+    const image = document.createElement("img");
+    image.alt = `${boundary === "start" ? "Start" : "End"} frame from ${previewCamera.selectedOptions[0]?.text ?? "camera"}`;
+    image.src = entry.url;
+    image.dataset.cached = "true";
+    frame.prepend(image);
+    $(".frame-time", frame).textContent = entry.source === "live" ? "LIVE" : timestamp.slice(11, 19);
+    if (entry.source === "live") {
+      frame.classList.add("live");
+      $(".frame-note", frame).textContent = `No recording at ${timestamp.slice(11, 19)}. Showing the live view.`;
+    }
+  }
+
+  async function loadFrame(boundary, refresh = false) {
+    const cameraId = previewCamera.value;
+    const timestamp = boundaryTimestamps()[boundary];
+    clearFrame(boundary);
+    const frame = frameElement(boundary);
+    const label = boundary === "start" ? "Start" : "End";
+    $(".frame-time", frame).textContent = timestamp ? timestamp.slice(11, 19) : "";
+    if (!cameraId) return;
+    if (!timestamp) {
+      $(".frame-note", frame).textContent = `${label} frame needs a valid ${label.toLowerCase()} time`;
+      return;
+    }
+    const key = `${cameraId}|${timestamp}`;
+    if (refresh && frameCache.has(key)) {
+      URL.revokeObjectURL(frameCache.get(key).url);
+      frameCache.delete(key);
+    }
+    if (frameCache.has(key)) {
+      showFrame(boundary, frameCache.get(key), timestamp);
+      return;
+    }
+    const controller = new AbortController();
+    frameControllers[boundary] = controller;
+    frame.classList.add("loading");
+    try {
+      const response = await checkedFetch(
+        `/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(timestamp)}`,
+        { headers: { Accept: "image/jpeg" }, signal: controller.signal },
+      );
+      if (!response.ok) throw new Error(await response.text());
+      const entry = { url: URL.createObjectURL(await response.blob()), source: response.headers.get("X-TimeLapse-Thumbnail-Source") };
+      if (frameControllers[boundary] !== controller) {
+        URL.revokeObjectURL(entry.url);
+        return;
+      }
+      if (entry.source === "live") {
+        // Live fallbacks change over time, so show this one without caching it.
+        showFrame(boundary, { ...entry }, timestamp);
+        $("img", frame).dataset.cached = "";
+      } else {
+        frameCache.set(key, entry);
+        showFrame(boundary, entry, timestamp);
+        evictFrames();
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (frameControllers[boundary] !== controller) return;
+      const reason = error instanceof Error && error.message ? error.message : "Preview unavailable";
+      $(".frame-note", frame).textContent = `${label} frame unavailable. ${reason} You can still export.`;
+    } finally {
+      if (frameControllers[boundary] === controller) {
+        frameControllers[boundary] = null;
+        frame.classList.remove("loading");
+      }
+    }
+  }
+
+  // Keep a bounded cache and release the image URLs it drops.
+  function evictFrames() {
+    const shown = new Set($$("img", viewer).map((image) => image.src));
+    for (const [key, entry] of frameCache) {
+      if (frameCache.size <= 24) break;
+      if (shown.has(entry.url)) continue;
+      URL.revokeObjectURL(entry.url);
+      frameCache.delete(key);
+    }
+  }
+
+  function loadFrames(refresh = false) {
+    framesActivated = true;
+    viewer.dataset.loaded = String(Boolean(previewCamera.value));
+    for (const boundary of ["start", "end"]) {
+      clearTimeout(frameTimers[boundary]);
+      frameDirty[boundary] = false;
+      void loadFrame(boundary, refresh);
+    }
+  }
+
+  function markFramesDirty(boundaries) {
+    if (!framesActivated) return;
+    for (const boundary of boundaries) frameDirty[boundary] = true;
+  }
+
+  function refreshDirtyFrames() {
+    for (const boundary of ["start", "end"]) {
+      if (!frameDirty[boundary]) continue;
+      frameDirty[boundary] = false;
+      clearTimeout(frameTimers[boundary]);
+      frameTimers[boundary] = setTimeout(() => loadFrame(boundary), frameDebounceMilliseconds);
+    }
+  }
+
+  function setSplit(value) {
+    compareRange.value = String(value);
+    viewer.style.setProperty("--split", `${value}%`);
+    compareRange.setAttribute("aria-valuetext", `${value}% start frame, ${100 - value}% end frame`);
+  }
+
+  // Moving the divider only changes which part of each frame is visible.
+  compareRange.addEventListener("input", () => setSplit(Number(compareRange.value)));
+  compareRange.addEventListener("dblclick", () => setSplit(50));
+  compareRange.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setSplit(50);
     }
   });
 
-  document.addEventListener("input", (event) => {
-    if (event.target.matches('input[name="day"]')) {
-      updateFullDayEnd();
+  function setExpanded(expanded) {
+    stage.classList.toggle("expanded", expanded);
+    const button = $("#expand-viewer");
+    button.setAttribute("aria-pressed", String(expanded));
+    button.setAttribute("aria-label", expanded ? "Exit expanded view" : "Expand viewer");
+  }
+
+  $("#expand-viewer").addEventListener("click", () => setExpanded(!stage.classList.contains("expanded")));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (stage.classList.contains("expanded")) {
+      setExpanded(false);
+      $("#expand-viewer").focus();
+    } else if (phoneQuery.matches && form.dataset.sidebar === "open") {
+      setSidebar(false);
     }
-    markPreviewDirty(event.target);
   });
 
-  document.addEventListener("focusout", (event) => {
+  for (const input of $$('input[name="preview_mode"]', form)) {
+    input.addEventListener("change", () => {
+      viewer.dataset.mode = input.value;
+    });
+  }
+  loadFramesButton.addEventListener("click", () => loadFrames(true));
+  refreshFramesButton.addEventListener("click", () => loadFrames(true));
+  previewCamera.addEventListener("change", () => {
+    if (framesActivated) loadFrames();
+  });
+
+  // ---------- Create: field events ----------
+  function boundariesForField(target) {
+    if (target === startDate || target === startTime) return ["start"];
+    if (target === endDate || target === endTime) return ["end"];
+    if (target === dayInput || target.name === "range_mode") return ["start", "end"];
+    return [];
+  }
+
+  form.addEventListener("input", (event) => {
     const target = event.target;
-    if (!previewBoundariesForInput(target).length) return;
+    if ([startDate, startTime, endDate, endTime].includes(target)) syncExactValues();
+    if (boundariesForField(target).length) {
+      markFramesDirty(boundariesForField(target));
+      syncRulerFromFields();
+    }
+  });
+
+  form.addEventListener("change", (event) => {
+    const target = event.target;
+    if (target.name === "camera_ids") updateSelection();
+    if (target.name === "speed") updateEstimate();
+    if (target.name === "range_mode") {
+      if (target.value === "exact" && dayInput.value && startDate.value !== dayInput.value && !startValue.dataset.edited) {
+        startDate.value = endDate.value = dayInput.value;
+        syncExactValues();
+      }
+      updateRangeMode();
+      markFramesDirty(["start", "end"]);
+      refreshDirtyFrames();
+    }
+    if ([startDate, startTime, endDate, endTime].includes(target)) startValue.dataset.edited = "true";
+    if (boundariesForField(target).length) {
+      syncExactValues();
+      syncRulerFromFields();
+      scheduleSummary();
+    }
+  });
+
+  form.addEventListener("focusout", (event) => {
+    if (!boundariesForField(event.target).length) return;
     setTimeout(() => {
-      if (document.activeElement === target) return;
-      refreshDirtyPreviews(target);
+      if (!form.contains(document.activeElement) || !boundariesForField(document.activeElement).length) refreshDirtyFrames();
     }, 0);
   });
 
+  // ---------- Exports: player ----------
+  const jobsList = $("#jobs-list");
+  const filters = $("#history-filters");
+  let selectedPlayId = null;
+  let olderOpen = false;
+
+  function markSelectedRow() {
+    for (const row of $$(".history-row", jobsList)) {
+      const selected = row.dataset.playId === selectedPlayId;
+      row.classList.toggle("selected", selected);
+      if (selected) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+  }
+
+  function clearPlayer() {
+    selectedPlayId = null;
+    videoPlayer.pause();
+    videoPlayer.removeAttribute("src");
+    videoPlayer.load();
+    videoPlayer.hidden = true;
+    $("#player-empty").hidden = false;
+    $("#player-title").textContent = "No export selected";
+    $("#player-meta").textContent = "";
+    $("#player-actions").hidden = true;
+    $("#player-file-row").hidden = true;
+    markSelectedRow();
+  }
+
+  function selectExport(button, { autoplay }) {
+    const { playId, videoUrl } = button.dataset;
+    if (playId !== selectedPlayId) {
+      selectedPlayId = playId;
+      videoPlayer.src = videoUrl;
+    }
+    videoPlayer.hidden = false;
+    $("#player-empty").hidden = true;
+    $("#player-title").textContent = button.dataset.title;
+    $("#player-meta").textContent = button.dataset.meta;
+    $("#player-save").href = button.dataset.downloadUrl;
+    $("#player-delete").dataset.deleteUrl = button.dataset.deleteUrl;
+    $("#player-delete").dataset.file = button.dataset.file;
+    $("#player-file").textContent = button.dataset.file;
+    $("#player-size").textContent = button.dataset.size;
+    $("#player-actions").hidden = false;
+    $("#player-file-row").hidden = false;
+    markSelectedRow();
+    if (autoplay) {
+      if (phoneQuery.matches) $("#player").scrollIntoView({ behavior: "smooth", block: "start" });
+      void videoPlayer.play().catch(() => {
+        // Native controls remain available when autoplay is unavailable.
+      });
+    }
+  }
+
+  $("#player-delete").addEventListener("click", (event) => {
+    const { deleteUrl, file } = event.currentTarget.dataset;
+    if (!deleteUrl || !window.confirm(`Delete ${file}? This cannot be undone.`)) return;
+    window.htmx.ajax("DELETE", deleteUrl, { target: "#notifications", swap: "innerHTML" });
+  });
+
+  function updateFilterState() {
+    const active = Array.from(new FormData(filters).values()).some(Boolean);
+    $("#clear-filters").hidden = !active;
+  }
+  filters.addEventListener("change", updateFilterState);
+  // Enter in a filter field must not submit the form and reload the page.
+  filters.addEventListener("submit", (event) => event.preventDefault());
+  filters.addEventListener("reset", () => {
+    setTimeout(() => {
+      updateFilterState();
+      refreshList("#jobs-list");
+    }, 0);
+  });
+
+  // ---------- Daily Automations ----------
+  const automationForm = $("#automation-form");
+  const automationEditDialog = $("#automation-edit-dialog");
+
+  function updateAutomationSummary() {
+    const count = cameraInputs(automationForm).filter((input) => input.checked).length;
+    const multiplier = speedMultiplier(automationForm);
+    $("#automation-selection-count").textContent = `${count} selected`;
+    $("#automation-summary span").textContent = count && multiplier
+      ? `${count} MP4${count === 1 ? "" : "s"} per day · About ${formatDuration(86400 / multiplier, { short: true })} each`
+      : "Select at least one camera";
+  }
+  automationForm.addEventListener("change", updateAutomationSummary);
+  automationForm.addEventListener("reset", () => setTimeout(updateAutomationSummary, 0));
+  $("#jump-to-automation-form").addEventListener("click", () => {
+    $(".automation-form-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#automation-name").focus({ preventScroll: true });
+  });
+
+  // ---------- Shared events ----------
   document.addEventListener("click", (event) => {
     if (event.target.closest(".dismiss-toast")) {
       event.target.closest(".toast")?.remove();
+      return;
     }
     const playButton = event.target.closest(".play-button[data-video-url]");
-    if (playButton && !playButton.disabled) {
-      openVideoPlayer(playButton);
+    if (playButton) {
+      selectExport(playButton, { autoplay: true });
+      return;
+    }
+    const row = event.target.closest(".history-row.status-completed");
+    if (row && !event.target.closest("button, a, summary")) {
+      const button = $(".play-button", row);
+      if (button) selectExport(button, { autoplay: false });
+    }
+    const menu = $(".account-menu[open]");
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  });
+
+  $("#server-info-button")?.addEventListener("click", () => $("#server-info-dialog").showModal());
+  for (const dialog of $$("dialog")) {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  }
+
+  let savedCameraSelection = null;
+  document.body.addEventListener("htmx:beforeSwap", (event) => {
+    if (event.detail.target?.id === "camera-picker") {
+      savedCameraSelection = new Set(selectedCameras().map((input) => input.value));
+    }
+    if (event.detail.target?.id === "jobs-list") {
+      olderOpen = Boolean($("#older-exports", jobsList)?.open);
     }
   });
 
   document.body.addEventListener("htmx:afterSwap", (event) => {
-    if (event.detail.target?.id === "camera-picker") {
-      updateSelectionCount();
-      updatePreviewCameraOptions();
+    const target = event.detail.target;
+    if (target?.id === "camera-picker") {
+      // Keep cameras that are still available selected after a refresh.
+      for (const input of cameraInputs()) input.checked = savedCameraSelection?.has(input.value) ?? false;
+      savedCameraSelection = null;
+      observeThumbnails(target);
+      updateSelection();
     }
-    if (event.detail.target?.id === "automation-edit-content") {
-      automationEditDialog?.showModal();
+    if (target?.id === "automation-camera-picker") {
+      observeThumbnails(target);
+      updateAutomationSummary();
     }
-    updateStorageState(event.detail.target);
+    if (target?.id === "jobs-list") {
+      const older = $("#older-exports", target);
+      if (older) older.open = olderOpen;
+      const playable = JSON.parse($(".history", target)?.dataset.playable || "[]");
+      if (selectedPlayId && !playable.includes(selectedPlayId)) clearPlayer();
+      else if (selectedPlayId) {
+        const button = $$(".play-button", target).find((item) => item.dataset.playId === selectedPlayId);
+        if (button) selectExport(button, { autoplay: false });
+        markSelectedRow();
+      }
+    }
+    if (target?.id === "activity") announceFinished(target);
+    if (target === notifications) dismissLater($(".toast", target));
+    if (target?.id === "automation-edit-content") automationEditDialog.showModal();
+    const storageStatus = $("#host-storage-status", target);
+    if (storageStatus) {
+      storageLow = storageStatus.dataset.storageLow === "true";
+      renderConnectedState();
+    }
   });
 
   document.body.addEventListener("htmx:afterRequest", (event) => {
-    if (event.detail.elt?.closest?.("#automation-edit-form") && event.detail.successful) {
-      automationEditDialog?.close();
-    }
+    const element = event.detail.elt;
+    if (!event.detail.successful) return;
+    if (element?.closest?.("#automation-edit-form")) automationEditDialog.close();
+    if (element === automationForm) automationForm.reset();
   });
 
-  previewButton?.addEventListener("click", () => loadPreviews(true));
-  previewCamera?.addEventListener("change", () => {
-    if (previewsActivated) loadPreviews();
-  });
-  serverInfoButton?.addEventListener("click", () => serverInfoDialog?.showModal());
-  serverInfoDialog?.addEventListener("click", (event) => {
-    if (event.target === serverInfoDialog) serverInfoDialog.close();
-  });
-  videoPlayerClose?.addEventListener("click", closeVideoPlayer);
-  videoPlayerDialog?.addEventListener("click", (event) => {
-    if (event.target === videoPlayerDialog) closeVideoPlayer();
-  });
-  videoPlayerDialog?.addEventListener("close", resetVideoPlayer);
-  automationEditDialog?.addEventListener("click", (event) => {
-    if (event.target === automationEditDialog) automationEditDialog.close();
-  });
+  // ---------- Start ----------
+  if (window.innerWidth < 1100) setSidebar(false, { returnFocus: false });
   updateRangeMode();
-  updateFullDayEnd();
-  updateSelectionCount();
-  updatePreviewCameraOptions();
+  syncExactValues();
+  syncRulerFromFields();
+  setSplit(50);
+  updateSelection();
+  void loadSummary();
+  showView(location.hash.slice(1), { focus: false });
 
-  const events = new EventSource("/api/events");
-  events.addEventListener("open", () => {
-    serverConnected = true;
-    renderConnectedState();
-  });
-  events.addEventListener("state", () => {
-    if (window.htmx) window.htmx.trigger(document.body, "stateChanged");
-  });
-  events.addEventListener("error", () => {
-    serverConnected = false;
-    liveDot?.classList.remove("online");
-    liveDot?.classList.remove("storage-low");
-    liveDot?.classList.add("offline");
-    if (liveLabel) liveLabel.textContent = "Reconnecting";
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const selector of Array.from(staleLists)) refreshList(selector);
+    refreshList("#jobs-list");
+    refreshList("#automations-list");
+    connectEvents();
   });
 })();

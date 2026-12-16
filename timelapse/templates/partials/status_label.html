@@ -1,0 +1,8 @@
+{% from "partials/icons.html" import icon %}
+{%- set label = job | job_status -%}
+<span class="status-label status-{{ job.status }}{% if job.status == 'queued' and job.error %} status-limited{% endif %}">
+  {%- if job.status == 'completed' %}{{ icon('circle-check') }}
+  {%- elif job.status == 'failed' %}{{ icon('circle-alert') }}
+  {%- elif job.status == 'cancelled' %}{{ icon('circle-x') }}
+  {%- elif job.status == 'running' %}{{ icon('loader') }}
+  {%- else %}{{ icon('clock') }}{% endif %} {{ label }}</span>

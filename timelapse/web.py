@@ -11,11 +11,12 @@ import secrets
 import shutil
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import uvicorn
 from dotenv import load_dotenv
@@ -34,14 +35,14 @@ from starlette.templating import Jinja2Templates
 
 from timelapse import OperationTimeoutError, TimelapseError, __version__
 from timelapse.config import SPEED_TO_FPS
-from timelapse.download import format_bytes
+from timelapse.download import MEBIBYTE, format_bytes
 from timelapse.web_state import ExportJob, WebCapacityError, WebSettings, WebState
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
     from types import FrameType
 
-    from starlette.datastructures import FormData
+    from starlette.datastructures import ImmutableMultiDict
 
     from timelapse.automation_registry import DailyAutomation
 
@@ -57,6 +58,8 @@ SESSION_COOKIE = "timelapse_session"
 LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 60.0
 LOW_STORAGE_PERCENT = 20
+RECENTLY_FINISHED_SECONDS = 60
+HISTORY_STATUSES = {"completed", "failed", "cancelled"}
 # Registry IDs include automation prefixes and composite batch/camera identifiers.
 JOB_ID = Annotated[str, ApiPath(min_length=8)]
 SCHEDULE_ID = Annotated[str, ApiPath(min_length=8)]
@@ -113,6 +116,8 @@ def _format_datetime(value: datetime | None, settings: WebSettings) -> str:
 def _format_job_range(job: ExportJob, settings: WebSettings) -> str:
     start = settings.localize(job.start)
     end = settings.localize(job.end)
+    if job.full_day:
+        return f"{_format_date(start.date())} · Full day"
     if start.date() == end.date():
         return f"{_format_date(start.date())} · {start:%H:%M}\u2013{end:%H:%M}"
     return f"{_format_date(start.date())} · {start:%H:%M} \u2013 {_format_date(end.date())} · {end:%H:%M}"
@@ -142,8 +147,9 @@ def _schedule_next_run(schedule: DailyAutomation, settings: WebSettings) -> str:
         return "stopped"
     if schedule.next_retry_at is not None:
         return _format_datetime(schedule.next_retry_at, settings)
-    now = settings.now()
-    tomorrow = settings.day_bounds(now.date())[1]
+    # Each automation keeps the timezone captured when it was created.
+    timezone = ZoneInfo(schedule.timezone)
+    tomorrow = datetime.combine(datetime.now(timezone).date() + timedelta(days=1), datetime.min.time(), timezone)
     return f"{tomorrow:%b} {tomorrow.day} at {tomorrow:%H:%M %Z}"
 
 
@@ -303,11 +309,11 @@ def _add_security_headers(response: Response) -> Response:
     return response
 
 
-def _form_values(form: FormData, name: str) -> list[str]:
+def _form_values(form: ImmutableMultiDict[str, Any], name: str) -> list[str]:
     return [str(value) for value in form.getlist(name) if str(value)]
 
 
-def _required_form_value(form: FormData, name: str, label: str) -> str:
+def _required_form_value(form: ImmutableMultiDict[str, Any], name: str, label: str) -> str:
     value = str(form.get(name, "")).strip()
     if not value:
         message = f"{label} is required."
@@ -324,7 +330,7 @@ def _parse_local_datetime(raw: str, label: str, settings: WebSettings) -> dateti
     return settings.localize(parsed)
 
 
-def _parse_export_range(form: FormData, settings: WebSettings) -> tuple[datetime, datetime, bool]:
+def _parse_export_range(form: ImmutableMultiDict[str, Any], settings: WebSettings) -> tuple[datetime, datetime, bool]:
     mode = str(form.get("range_mode", "full-day"))
     if mode == "full-day":
         raw = _required_form_value(form, "day", "Export date")
@@ -346,7 +352,36 @@ def _parse_export_range(form: FormData, settings: WebSettings) -> tuple[datetime
     return start, end, False
 
 
-def _parse_speed(form: FormData) -> str:
+def _range_summary(form: ImmutableMultiDict[str, Any], settings: WebSettings) -> dict[str, object]:
+    """Report elapsed seconds between the server-parsed boundaries, or why they are invalid."""
+    try:
+        start, end, _full_day = _parse_export_range(form, settings)
+    except ValueError as exc:
+        return {"elapsed_seconds": None, "error": str(exc)}
+    elapsed = (end.astimezone(UTC) - start.astimezone(UTC)).total_seconds()
+    if elapsed > settings.web_max_export_hours * SECONDS_PER_HOUR:
+        return {"elapsed_seconds": None, "error": f"Exports are limited to {settings.web_max_export_hours} hours."}
+    return {"elapsed_seconds": int(elapsed), "error": None}
+
+
+def _filtered_history(
+    jobs: list[ExportJob], settings: WebSettings, camera: str, day: str, status: str
+) -> list[ExportJob]:
+    """Return finished jobs, newest first, matching camera, overlapping day and status filters."""
+    bounds = None
+    with suppress(ValueError):
+        bounds = settings.day_bounds(date.fromisoformat(day)) if day else None
+    return [
+        job
+        for job in sorted(jobs, key=lambda item: item.created_at, reverse=True)
+        if job.status in HISTORY_STATUSES
+        and (not camera or job.camera.id == camera)
+        and (not status or job.status == status)
+        and (bounds is None or (job.start < bounds[1] and job.end > bounds[0]))
+    ]
+
+
+def _parse_speed(form: ImmutableMultiDict[str, Any]) -> str:
     speed = str(form.get("speed", "600x"))
     if speed not in SPEED_TO_FPS:
         message = "Choose a supported timelapse speed."
@@ -398,6 +433,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     templates.env.filters["job_range"] = lambda job: _format_job_range(job, configured_settings)
     templates.env.filters["job_status"] = _job_status
     templates.env.filters["next_run"] = lambda schedule: _schedule_next_run(schedule, configured_settings)
+    templates.env.filters["add_days"] = lambda value, days: value + timedelta(days=days)
+    templates.env.filters["local_today"] = lambda automation: datetime.now(ZoneInfo(automation.timezone)).date()
     templates.env.globals["timelapse_version"] = __version__
     templates.env.globals["app_css_version"] = APP_CSS_VERSION
     templates.env.globals["app_js_version"] = APP_JS_VERSION
@@ -543,6 +580,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     @application.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> Response:
         now = configured_settings.now()
+        history_cameras = {job.camera.id: job.camera.name for job in web_state.jobs.values()}
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -552,7 +590,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
                 "yesterday": (now.date() - timedelta(days=1)).isoformat(),
                 "today": now.date().isoformat(),
                 "now_local": now.strftime("%Y-%m-%dT%H:%M"),
-                "day_ago_local": (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+                "history_cameras": sorted(history_cameras.items(), key=lambda item: item[1].casefold()),
                 "authentication_enabled": configured_settings.web_password is not None,
                 "web_username": configured_settings.web_username,
             },
@@ -603,17 +641,62 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         )
 
     @application.get("/partials/jobs", response_class=HTMLResponse)
-    async def jobs(request: Request) -> Response:
-        ordered_jobs = sorted(web_state.jobs.values(), key=lambda job: job.created_at, reverse=True)
+    async def jobs(
+        request: Request,
+        camera: Annotated[str, Query(max_length=200)] = "",
+        day: Annotated[str, Query(max_length=10)] = "",
+        status: Annotated[str, Query(max_length=10)] = "",
+    ) -> Response:
+        all_jobs = list(web_state.jobs.values())
+        history = _filtered_history(all_jobs, configured_settings, camera, day, status)
+        unlisted_exports = await web_state.unlisted_exports()
+        playable = [job.id for job in all_jobs if job.status == "completed"]
+        playable += [f"file:{item.name}" for item in unlisted_exports]
         return templates.TemplateResponse(
             request=request,
             name="partials/jobs.html",
-            context={"jobs": ordered_jobs, "unlisted_exports": await web_state.unlisted_exports()},
+            context={
+                "jobs": history,
+                "filtered": bool(camera or day or status),
+                "any_history": bool(all_jobs),
+                "unlisted_exports": unlisted_exports,
+                "playable": playable,
+            },
         )
+
+    @application.get("/partials/activity", response_class=HTMLResponse)
+    async def activity(request: Request) -> Response:
+        # Active jobs only, so progress refreshes never scan the export directory.
+        ordered = sorted(web_state.jobs.values(), key=lambda job: job.created_at)
+        active = [job for job in ordered if not job.terminal]
+        active.sort(key=lambda job: job.status != "running")
+        cutoff = configured_settings.now() - timedelta(seconds=RECENTLY_FINISHED_SECONDS)
+        finished = [job for job in ordered if job.terminal and job.finished_at and job.finished_at >= cutoff]
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/activity.html",
+            context={"active": active, "finished": finished},
+        )
+
+    @application.get("/partials/storage", response_class=HTMLResponse)
+    async def export_storage(request: Request) -> Response:
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/storage.html",
+            context={
+                "used_bytes": await web_state.export_storage_bytes(),
+                "quota_bytes": configured_settings.web_storage_quota_mib * MEBIBYTE,
+            },
+        )
+
+    @application.get("/api/range")
+    async def range_summary(request: Request) -> dict[str, object]:
+        return _range_summary(request.query_params, configured_settings)
 
     @application.get("/partials/automations", response_class=HTMLResponse)
     async def automations(request: Request) -> Response:
         ordered_automations = sorted(web_state.automations.values(), key=lambda item: item.created_at, reverse=True)
+        ordered_automations.sort(key=lambda item: item.status != "paused")
         return templates.TemplateResponse(
             request=request,
             name="partials/automations.html",
@@ -657,14 +740,25 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         noun = "camera" if count == 1 else "cameras"
         return message_response(request, f"Created Daily Automation for {count} {noun}.")
 
-    @application.delete("/actions/jobs/{job_id}", response_class=HTMLResponse)
-    async def cancel_or_remove_job(request: Request, job_id: JOB_ID) -> Response:
+    @application.post("/actions/jobs/{job_id}/cancel", response_class=HTMLResponse)
+    async def cancel_job(request: Request, job_id: JOB_ID) -> Response:
         try:
-            action = await web_state.cancel_or_remove_job(job_id)
+            status = await web_state.cancel_job(job_id)
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=404)
-        message = "Cancellation requested." if action == "cancelled" else "Export deleted."
-        return message_response(request, message)
+        if status == "completed":
+            return message_response(request, "This export finished before it could be cancelled. Its MP4 was kept.")
+        return message_response(request, "Export cancelled.")
+
+    @application.delete("/actions/jobs/{job_id}", response_class=HTMLResponse)
+    async def remove_job(request: Request, job_id: JOB_ID) -> Response:
+        if job_id in web_state.jobs and not web_state.jobs[job_id].terminal:
+            return message_response(request, "Cancel this export before deleting it.", kind="error", status_code=409)
+        try:
+            await web_state.remove_job(job_id)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=404)
+        return message_response(request, "Export deleted.")
 
     @application.delete("/actions/files/{name}", response_class=HTMLResponse)
     async def delete_unlisted_export(request: Request, name: str) -> Response:
@@ -715,6 +809,16 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             return message_response(request, str(exc), kind="error", status_code=400)
         return message_response(request, "Daily Automation started.")
 
+    @application.post("/actions/automations/{automation_id}/skip", response_class=HTMLResponse)
+    async def skip_automation_days(request: Request, automation_id: SCHEDULE_ID) -> Response:
+        try:
+            form = await request.form()
+            resume_day = date.fromisoformat(_required_form_value(form, "resume_day", "Resume date"))
+            automation = await web_state.skip_automation_days(automation_id, resume_day)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=400)
+        return message_response(request, f"Daily Automation resumed from {_format_date(automation.next_day)}.")
+
     @application.post("/actions/automations/{automation_id}/stop", response_class=HTMLResponse)
     async def stop_automation(request: Request, automation_id: SCHEDULE_ID) -> Response:
         try:
@@ -751,13 +855,15 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     @application.get("/api/events")
     async def events(request: Request) -> StreamingResponse:
         async def stream() -> AsyncIterator[str]:
-            last_version = -1
+            last_version = last_list_version = -1
             idle_ticks = 0
             while not shutdown_requested.is_set() and not await request.is_disconnected():
                 if web_state.version != last_version:
-                    last_version = web_state.version
+                    # "state" means lists or statuses changed; "progress" means only byte counts moved.
+                    kind = "state" if web_state.list_version != last_list_version else "progress"
+                    last_version, last_list_version = web_state.version, web_state.list_version
                     idle_ticks = 0
-                    yield f"event: state\ndata: {last_version}\n\n"
+                    yield f"event: {kind}\ndata: {last_version}\n\n"
                 elif idle_ticks >= SSE_KEEPALIVE_TICKS:
                     idle_ticks = 0
                     yield ": keep-alive\n\n"
