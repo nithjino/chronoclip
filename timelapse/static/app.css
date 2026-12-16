@@ -506,6 +506,8 @@ body[data-view="exports"] .strip-link { display: none; }
 .job-error { color: var(--danger); }
 .row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .row-actions .status-label { margin-right: 6px; }
+.skip-form { display: flex; align-items: center; gap: 6px; }
+.skip-form .filter input { min-height: 36px; }
 .history-row.status-completed { cursor: pointer; }
 .older { margin-top: 8px; }
 .older summary {
