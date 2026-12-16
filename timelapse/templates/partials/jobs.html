@@ -17,7 +17,7 @@
     <div class="row-thumb" aria-hidden="true">{{ icon('film', 20) }}</div>
     <div class="row-copy">
       <strong>{{ job.camera.name }}{% if job.daily %} <span class="badge">Daily</span>{% endif %}</strong>
-      <p class="job-range muted">{{ job | job_range }} · {{ job.speed }}</p>
+      <p class="job-range muted">{{ job | job_range }} · {{ job.speed | replace('x', '×') }}</p>
       {% if job.error and job.status != 'completed' %}<p class="job-error">{{ job.error }}</p>{% endif %}
       {% if file_size is not none %}<small class="job-file-size">{{ file_size | bytes }}</small>{% endif %}
     </div>
@@ -32,7 +32,7 @@
           data-download-url="/exports/{{ job.id }}"
           data-delete-url="/actions/jobs/{{ job.id }}"
           data-title="{{ job.camera.name }}"
-          data-meta="{{ job | job_range }} · {{ job.speed }}"
+          data-meta="{{ job | job_range }} · {{ job.speed | replace('x', '×') }}"
           data-file="{{ job.output.name }}"
           data-size="{{ file_size | bytes if file_size is not none else '' }}"
           aria-label="Play {{ job.camera.name }} export"

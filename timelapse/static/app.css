@@ -372,8 +372,10 @@ body[data-view="exports"] .strip-link { display: none; }
 .viewer[data-mode="compare"] .frame-start { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
 .viewer[data-mode="compare"] .frame-end { clip-path: inset(0 0 0 var(--split)); }
 .viewer[data-mode="start"] .frame-end, .viewer[data-mode="end"] .frame-start { display: none; }
-.viewer[data-mode="compare"] .frame-start .frame-note { transform: translateX(calc((var(--split) - 100%) / 2)); }
-.viewer[data-mode="compare"] .frame-end .frame-note { transform: translateX(calc(var(--split) / 2)); }
+/* Center each frame's note in the part of it that the divider leaves visible. */
+.viewer[data-mode="compare"] .frame-start { padding-left: 12px; padding-right: calc(100% - var(--split) + 12px); }
+.viewer[data-mode="compare"] .frame-end { padding-left: calc(var(--split) + 12px); padding-right: 12px; }
+.frame.live { align-content: end; padding-bottom: 16px; }
 .divider { position: absolute; top: 0; bottom: 0; left: var(--split); z-index: 3; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 .divider-handle {
   position: absolute; top: 50%; left: 50%; display: grid; place-content: center; width: 44px; height: 44px; border-radius: 50%;
@@ -550,6 +552,7 @@ body[data-view="exports"] .strip-link { display: none; }
 .camera-tiles .camera-option:has(input:checked) { border-color: rgb(255 118 71 / 55%); }
 .camera-tiles .camera-thumb { width: 52px; height: 34px; }
 .camera-tiles .camera-copy small { display: none; }
+.camera-tiles .camera-copy strong { white-space: normal; overflow-wrap: anywhere; }
 .automation-summary { display: flex; align-items: center; gap: 10px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); }
 
 /* Dialogs */
@@ -666,7 +669,7 @@ body[data-view="exports"] .strip-link { display: none; }
   .strip-job { padding-right: 0; border-right: 0; flex: none; max-width: 30%; }
   .strip-job strong { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
   .strip .progress { gap: 10px; }
-  .strip .progress-status { display: none; }
+  .strip .progress-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .strip-more { display: none; }
   .strip-link { font-size: 0; gap: 0; }
   .strip-link .icon { font-size: 14px; }

@@ -112,4 +112,5 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 - `/api/events` sends `state` when lists or statuses change and `progress` when only byte counts move. Progress refreshes the activity strip at most once a second and never reloads history or scans Older Exports.
 - History rows use a neutral placeholder instead of a Protect frame. On desktop, Save MP4 and Delete for a ready export are in the player; failed and cancelled rows keep Retry and Delete. Older Exports are deleted from the player too.
 - Time fields are native inputs, so they show 12- or 24-hour time according to the browser's locale.
-- `.impeccable/design.json` was generated from the previous DESIGN.md and has not been regenerated.
+- `.impeccable/design.json` is regenerated from the new DESIGN.md.
+- Success notifications clear after six seconds so they never keep covering controls; errors stay until dismissed.

@@ -17,6 +17,11 @@
   const notifications = $("#notifications");
   const announcer = $("#announcer");
 
+  // Success toasts clear themselves so they never keep covering controls; errors stay until dismissed.
+  function dismissLater(element) {
+    if (element?.classList.contains("toast-success")) setTimeout(() => element.remove(), 6000);
+  }
+
   // Same markup as partials/message.html, built from its icons in #toast-template.
   function toast(kind, text) {
     const element = $("#toast-template .toast").cloneNode(true);
@@ -24,6 +29,7 @@
     $(kind === "error" ? ".icon-check" : ".icon-circle-alert", element).remove();
     $("p", element).textContent = text;
     notifications.replaceChildren(element);
+    dismissLater(element);
   }
 
   // ---------- Views ----------
@@ -351,18 +357,26 @@
     let startMinutes = 0;
     let endMinutes = 1440;
     let representable = Boolean(day);
+    let note = "";
     if (rangeMode() === "exact") {
       day = startDate.value;
       startMinutes = timeToMinutes(startTime.value);
       const sameDay = endDate.value === day;
       const nextMidnight = day && endDate.value === addDays(day, 1) && endTime.value === "00:00";
       endMinutes = nextMidnight ? 1440 : timeToMinutes(endTime.value);
-      representable = Boolean(day) && (sameDay || nextMidnight) && startMinutes !== null && endMinutes !== null
-        && startMinutes % rulerStep === 0 && endMinutes % rulerStep === 0 && endMinutes > startMinutes;
+      const complete = Boolean(day && endDate.value) && startMinutes !== null && endMinutes !== null;
+      // Ranges ending before they start get the server's error instead of a note.
+      if (complete && !sameDay && !nextMidnight && endDate.value > day) {
+        note = "This range covers more than one day. Use the start and end fields to adjust it.";
+      } else if (complete && endMinutes > startMinutes && (startMinutes % rulerStep || endMinutes % rulerStep)) {
+        note = "The timeline moves in 5-minute steps. Use the time fields to adjust this range.";
+      }
+      representable = complete && (sameDay || nextMidnight) && endMinutes > startMinutes && !note;
     }
     $("#timeline-date").textContent = formatDay(day);
     ruler.hidden = !representable;
-    rulerNote.hidden = representable || rangeMode() !== "exact";
+    $("#ruler-note-text").textContent = note;
+    rulerNote.hidden = !note;
     if (representable) renderRuler(startMinutes, endMinutes);
   }
 
@@ -508,7 +522,7 @@
       image.remove();
     }
     $(".frame-note", frame).textContent = "";
-    frame.classList.remove("loading");
+    frame.classList.remove("loading", "live");
   }
 
   function showFrame(boundary, entry, timestamp) {
@@ -520,7 +534,10 @@
     image.dataset.cached = "true";
     frame.prepend(image);
     $(".frame-time", frame).textContent = entry.source === "live" ? "LIVE" : timestamp.slice(11, 19);
-    $(".frame-tag", frame).title = entry.source === "live" ? "Recording frame unavailable, showing the live view" : "";
+    if (entry.source === "live") {
+      frame.classList.add("live");
+      $(".frame-note", frame).textContent = `No recording at ${timestamp.slice(11, 19)}. Showing the live view.`;
+    }
   }
 
   async function loadFrame(boundary, refresh = false) {
@@ -771,6 +788,8 @@
     $("#clear-filters").hidden = !active;
   }
   filters.addEventListener("change", updateFilterState);
+  // Enter in a filter field must not submit the form and reload the page.
+  filters.addEventListener("submit", (event) => event.preventDefault());
   filters.addEventListener("reset", () => {
     setTimeout(() => {
       updateFilterState();
@@ -859,6 +878,7 @@
       }
     }
     if (target?.id === "activity") announceFinished(target);
+    if (target === notifications) dismissLater($(".toast", target));
     if (target?.id === "automation-edit-content") automationEditDialog.showModal();
     const storageStatus = $("#host-storage-status", target);
     if (storageStatus) {

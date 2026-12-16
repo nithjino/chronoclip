@@ -94,7 +94,7 @@
           {% for hour in range(0, 25, 2) %}<span>{{ '%02d' | format(hour) }}:00</span>{% endfor %}
         </div>
       </div>
-      <p class="field-note" id="ruler-note" hidden>{{ icon('info') }} This range covers more than one day. Use the start and end fields to adjust it.</p>
+      <p class="field-note" id="ruler-note" hidden>{{ icon('info') }} <span id="ruler-note-text"></span></p>
     </div>
   </section>
 
