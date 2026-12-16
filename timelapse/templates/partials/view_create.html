@@ -1,0 +1,159 @@
+{% from "partials/icons.html" import icon %}
+<form id="export-form" class="create-grid" data-sidebar="open" autocomplete="off">
+  <div class="create-head">
+    <h1 id="create-title" tabindex="-1">New export</h1>
+    <button class="camera-summary" type="button" id="camera-drawer-button" aria-controls="camera-sidebar" aria-expanded="false">
+      {{ icon('video', 20) }}
+      <span id="camera-summary-name">Choose cameras</span>
+      <span id="camera-summary-count" class="muted">0 selected</span>
+      {{ icon('chevron-down') }}
+    </button>
+  </div>
+
+  <aside class="sidebar" id="camera-sidebar" aria-labelledby="cameras-title">
+    <div class="sidebar-head">
+      <h2 id="cameras-title">Cameras</h2>
+      <button
+        class="icon-button"
+        type="button"
+        id="refresh-cameras"
+        aria-label="Refresh cameras"
+        title="Refresh cameras"
+        hx-get="/partials/cameras?refresh=true"
+        hx-target="#camera-picker"
+        hx-disabled-elt="this"
+      >{{ icon('refresh-cw', 18) }}</button>
+      <button class="icon-button" type="button" id="sidebar-close" aria-controls="camera-sidebar" aria-expanded="true" aria-label="Hide cameras" title="Hide cameras">{{ icon('panel-left-close', 18) }}</button>
+    </div>
+    <div class="sidebar-meta">
+      <span id="selection-count" aria-live="polite">0 selected</span>
+      <button class="text-button" type="button" id="select-all">Select all</button>
+    </div>
+    <div id="camera-picker" class="camera-list" hx-get="/partials/cameras" hx-trigger="load" hx-swap="innerHTML">
+      <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Finding cameras…</div>
+    </div>
+    <div id="export-storage" class="storage" hx-get="/partials/storage" hx-trigger="load, every 60s" hx-swap="innerHTML"></div>
+  </aside>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+  <section class="stage" id="stage" aria-label="Frame preview">
+    <div class="stage-toolbar">
+      <button class="icon-button" type="button" id="sidebar-open" aria-controls="camera-sidebar" aria-expanded="true" aria-label="Show cameras" title="Show cameras">{{ icon('panel-left-open', 18) }}</button>
+      <label class="preview-select">
+        {{ icon('video', 20) }}
+        <span class="sr-only">Preview camera</span>
+        <select id="preview-camera" disabled>
+          <option value="">No camera</option>
+        </select>
+        {{ icon('chevron-down') }}
+      </label>
+      <div class="segmented preview-modes" role="radiogroup" aria-label="Preview mode">
+        <label><input type="radio" name="preview_mode" value="start"><span>Start</span></label>
+        <label><input type="radio" name="preview_mode" value="compare" checked><span>{{ icon('columns-2') }} Compare</span></label>
+        <label><input type="radio" name="preview_mode" value="end"><span>End</span></label>
+      </div>
+      <div class="toolbar-end">
+        <button class="icon-button" type="button" id="load-previews" aria-label="Refresh frames" title="Refresh frames" disabled>{{ icon('refresh-cw', 18) }}</button>
+        <span class="toolbar-divider" aria-hidden="true"></span>
+        <button class="icon-button" type="button" id="expand-viewer" aria-pressed="false" aria-label="Expand viewer" title="Expand viewer (Escape to exit)">{{ icon('maximize', 18) }}{{ icon('minimize', 18) }}</button>
+      </div>
+    </div>
+
+    <div class="viewer" id="viewer" data-mode="compare" data-loaded="false">
+      {% for boundary, tag in [('start', 'IN'), ('end', 'OUT')] %}
+        <figure class="frame frame-{{ boundary }}" data-boundary="{{ boundary }}">
+          <p class="frame-note"></p>
+          <figcaption class="frame-tag"><b>{{ tag }}</b> <span class="frame-time"></span></figcaption>
+        </figure>
+      {% endfor %}
+      <div class="divider" aria-hidden="true"><span class="divider-handle">{{ icon('chevrons-left-right', 20) }}</span></div>
+      <input type="range" class="compare-range" id="compare-range" min="0" max="100" step="1" value="50"
+             aria-label="Comparison divider, start frame on the left" aria-valuetext="50% start frame"
+             aria-keyshortcuts="Enter" title="Drag to compare. Double-click or press Enter to center.">
+      <div class="viewer-empty" id="viewer-empty">
+        {{ icon('columns-2', 32) }}
+        <p id="viewer-empty-text">Select a camera to compare its start and end frames</p>
+        <button class="secondary-button" type="button" id="load-frames" disabled>Load frames</button>
+      </div>
+    </div>
+
+    <div class="timeline" id="timeline">
+      <div class="timeline-head">
+        <span>{{ icon('calendar', 18) }} <strong id="timeline-date"></strong></span>
+        <span>{{ icon('clock', 18) }} <span id="range-duration">Calculating…</span></span>
+      </div>
+      <div class="ruler" id="ruler">
+        <span class="ruler-label" id="ruler-start-label" aria-hidden="true"></span>
+        <span class="ruler-label" id="ruler-end-label" aria-hidden="true"></span>
+        <div class="ruler-track">
+          <span class="ruler-fill" aria-hidden="true"></span>
+          <input type="range" id="ruler-start" min="0" max="1440" step="5" value="0" aria-label="Start time">
+          <input type="range" id="ruler-end" min="0" max="1440" step="5" value="1440" aria-label="End time">
+        </div>
+        <div class="ruler-scale" aria-hidden="true">
+          {% for hour in range(0, 25, 2) %}<span>{{ '%02d' | format(hour) }}:00</span>{% endfor %}
+        </div>
+      </div>
+      <p class="field-note" id="ruler-note" hidden>{{ icon('info') }} <span id="ruler-note-text"></span></p>
+    </div>
+  </section>
+
+  <aside class="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">Export settings</h2>
+    <fieldset class="settings-group">
+      <legend>Time range</legend>
+      <div class="segmented" role="radiogroup" aria-label="Export range type">
+        <label><input type="radio" name="range_mode" value="full-day" checked><span>Full day</span></label>
+        <label><input type="radio" name="range_mode" value="exact"><span>Exact range</span></label>
+      </div>
+      <div id="full-day-fields" class="field-grid">
+        <label class="field span-2">
+          <span>Day · midnight to midnight</span>
+          <input id="full-day-date" type="date" name="day" value="{{ yesterday }}" max="{{ today }}" required>
+        </label>
+      </div>
+      <div id="exact-fields" class="field-grid" hidden>
+        <label class="field"><span>Start</span><input type="date" id="start-date" value="{{ yesterday }}" max="{{ today }}"></label>
+        <label class="field"><span>Time</span><input type="time" id="start-time" value="07:00" step="60"></label>
+        <label class="field"><span>End</span><input type="date" id="end-date" value="{{ yesterday }}" max="{{ today }}"></label>
+        <label class="field"><span>Time</span><input type="time" id="end-time" value="19:00" step="60"></label>
+        <input type="hidden" name="start" id="start-value" value="{{ yesterday }}T07:00">
+        <input type="hidden" name="end" id="end-value" value="{{ yesterday }}T19:00">
+      </div>
+      <p class="field-note">{{ icon('globe') }} Server time · {{ timezone_name }}</p>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>Playback speed</legend>
+      <div class="speed-row">
+        {% for speed in speeds %}
+          <label class="speed-option">
+            <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
+            <span>{{ speed | replace('x', '×') }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <div class="settings-footer">
+      <p class="field-error" id="range-error" role="alert" hidden></p>
+      <div class="estimate">
+        <div>
+          <strong>Estimated length</strong>
+          <small id="estimate-detail">Select at least one camera</small>
+        </div>
+        <output class="mono" id="estimate" aria-label="Estimated length per MP4">--:--:--</output>
+      </div>
+      <button
+        class="primary-button"
+        type="button"
+        id="start-export"
+        hx-post="/actions/export"
+        hx-include="closest form"
+        hx-target="#notifications"
+        hx-swap="innerHTML"
+        hx-disabled-elt="this"
+      ><span id="start-export-label">Start export</span> {{ icon('arrow-up-right', 18) }}</button>
+    </div>
+  </aside>
+</form>
