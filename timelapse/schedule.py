@@ -105,7 +105,7 @@ class DailyAutomationEngine:
     async def remove(self, selector: str) -> None:
         """Forget an automation after its submitted work drains."""
         automation = self.registry.begin_remove(selector)
-        active = [job for job in self.coordinator.jobs if job.spec.automation_id == automation.id and not job.terminal]
+        active = [job for job in self.coordinator.jobs if job.spec.automation_id == automation.id]
         await self.coordinator.wait(active)
         self.registry.delete(automation.id)
 
@@ -137,6 +137,9 @@ class DailyAutomationEngine:
                 if not failures:
                     self.registry.record_success(automation_id, day, advance_day=advance_day)
                     return True
+                if any(job.status == "cancelled" for job in failures):
+                    self.registry.pause(automation_id, "An export was cancelled. Resume to export this day again.")
+                    return False
                 error = "; ".join(
                     f"{job.spec.camera_name}: "
                     + (job.error or ("saved file is not a valid MP4" if job.status == "completed" else job.status))

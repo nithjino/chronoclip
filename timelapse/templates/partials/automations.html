@@ -1,46 +1,39 @@
+{% from "partials/icons.html" import icon %}
 {% if not automations %}
   <div class="empty-state">
-    <strong>No daily automations</strong>
-    <p>Choose cameras and name an automation to export each completed day</p>
+    <strong>No Daily Automations yet</strong>
+    <p>Name one and choose cameras to export every completed day</p>
   </div>
 {% else %}
-  <div class="schedule-list">
-    {% for automation in automations %}
-      <article class="schedule-card">
-        <div class="schedule-copy">
-          <strong>{{ automation.name }}</strong>
-          <small>{{ automation.cameras | map(attribute='name') | join(', ') }}</small>
-          {% if automation.status == 'paused' %}
-            <p><span class="warning">Needs attention</span> · {{ automation.speed }}</p>
-          {% elif automation.status == 'stopped' %}
-            <p>Stopped · {{ automation.speed }}</p>
-          {% else %}
-            <p>Next run {{ automation | next_run }} · {{ automation.speed }}</p>
-          {% endif %}
-          <small>Last processed day · {{ automation.last_completed_day | date }}</small>
-          {% if automation.last_error %}<small class="schedule-error">{{ automation.last_error }}</small>{% endif %}
+  {% for automation in automations %}
+    <article class="automation-card status-{{ automation.status }}">
+      <div class="automation-head">
+        <div class="row-thumb" aria-hidden="true">{{ icon('repeat-2', 20) }}</div>
+        <div class="row-copy">
+          <h3>{{ automation.name }}</h3>
+          <p class="muted">{{ automation.cameras | map(attribute='name') | join(', ') }} · {{ automation.speed | replace('x', '×') }}</p>
         </div>
-        <div class="job-actions">
-          {% if automation.status in ['paused', 'stopped'] %}
-            <button
-              class="small-button"
-              type="button"
-              hx-post="/actions/automations/{{ automation.id }}/resume"
-              hx-target="#notifications"
-              hx-swap="innerHTML"
-              hx-disabled-elt="this"
-            >{% if automation.status == 'stopped' %}Start{% else %}Resume{% endif %}</button>
-          {% elif automation.status == 'active' %}
-            <button
-              class="small-button"
-              type="button"
-              hx-post="/actions/automations/{{ automation.id }}/stop"
-              hx-target="#notifications"
-              hx-swap="innerHTML"
-              hx-disabled-elt="this"
-            >Stop</button>
+        <span class="status-label status-{{ automation.status }}">
+          {%- if automation.status == 'paused' %}{{ icon('circle-alert') }} Paused
+          {%- elif automation.status == 'stopped' %}{{ icon('circle-stop') }} Stopped
+          {%- elif automation.status == 'removing' %}{{ icon('loader') }} Removing
+          {%- else %}{{ icon('circle-check') }} Active{% endif %}</span>
+      </div>
+      {% if automation.last_error %}
+        <p class="automation-error">{{ icon('circle-alert', 18) }} <span>{{ automation.last_error }}</span></p>
+      {% endif %}
+      <div class="automation-foot">
+        <dl class="facts">
+          <div><dt>Last processed day</dt><dd>{{ automation.last_completed_day | date }}</dd></div>
+          {% if automation.status == 'active' %}
+            <div><dt>{{ 'Next retry' if automation.next_retry_at else 'Next run' }}</dt><dd>{{ automation | next_run }}</dd></div>
           {% endif %}
-          {% if automation.status != 'removing' %}
+          <div><dt>Timezone</dt><dd>{{ automation.timezone }}</dd></div>
+        </dl>
+        <div class="row-actions">
+          {% if automation.status == 'removing' %}
+            <span class="muted">Removing after the current export finishes</span>
+          {% else %}
             <button
               class="small-button"
               type="button"
@@ -48,17 +41,62 @@
               hx-target="#automation-edit-content"
               hx-swap="innerHTML"
               hx-disabled-elt="this"
-            >Edit</button>
+            >{{ icon('pencil') }}Edit</button>
+            {% if automation.status in ['paused', 'stopped'] %}
+              <button
+                class="small-button"
+                type="button"
+                hx-post="/actions/automations/{{ automation.id }}/resume"
+                hx-target="#notifications"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this"
+              >{{ icon('play') }}{% if automation.status == 'stopped' %}Start{% else %}Resume{% endif %}</button>
+              {% if automation.status == 'paused' %}
+                <form
+                  class="skip-form"
+                  hx-post="/actions/automations/{{ automation.id }}/skip"
+                  hx-target="#notifications"
+                  hx-swap="innerHTML"
+                  hx-disabled-elt="find button"
+                  hx-confirm="Skip every day before the chosen date, starting with {{ automation.next_day | date }}? Their exports will not be made."
+                >
+                  <label class="filter">
+                    {{ icon('calendar', 18) }}<span class="sr-only">Resume from</span>
+                    <input
+                      type="date"
+                      name="resume_day"
+                      value="{{ automation.next_day | add_days(1) }}"
+                      min="{{ automation.next_day | add_days(1) }}"
+                      max="{{ automation | local_today }}"
+                      required
+                    >
+                  </label>
+                  <button class="small-button" type="submit">{{ icon('chevron-right') }}Skip to date</button>
+                </form>
+              {% endif %}
+            {% else %}
+              <button
+                class="small-button"
+                type="button"
+                hx-post="/actions/automations/{{ automation.id }}/stop"
+                hx-target="#notifications"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this"
+              >{{ icon('square') }}Stop</button>
+            {% endif %}
+            <button
+              class="icon-button danger"
+              type="button"
+              hx-delete="/actions/automations/{{ automation.id }}"
+              hx-confirm="Remove the {{ automation.name }} Daily Automation? MP4s it already exported stay on the server."
+              hx-target="#notifications"
+              hx-swap="innerHTML"
+              aria-label="Remove {{ automation.name }}"
+              title="Remove"
+            >{{ icon('trash', 18) }}</button>
           {% endif %}
-          <button
-            class="small-button danger"
-            type="button"
-            hx-delete="/actions/automations/{{ automation.id }}"
-            hx-target="#notifications"
-            hx-swap="innerHTML"
-          >Remove</button>
         </div>
-      </article>
-    {% endfor %}
-  </div>
+      </div>
+    </article>
+  {% endfor %}
 {% endif %}

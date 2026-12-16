@@ -28,10 +28,11 @@ def test_batch_larger_than_capacity_runs_within_the_active_limit(tmp_path) -> No
         )
         await asyncio.sleep(0)
         await asyncio.sleep(0)
-        assert coordinator.active_count == 2
+        assert sum(job.status == "running" for job in coordinator.jobs) == 2
         release.set()
         await coordinator.wait(jobs)
         assert maximum_started == 2
+        assert not coordinator.jobs  # finished jobs are not kept
         assert all(job.status == "completed" for job in jobs)
 
     asyncio.run(exercise())
@@ -293,7 +294,7 @@ def test_cancellation_releases_running_queued_and_pending_claims(tmp_path, index
         replacement = await coordinator.submit([ExportJobSpec.create(output=target.output, operation=operation)])
         assert replacement[0].output == target.output
         await coordinator.close()
-        assert coordinator.active_count == 0
+        assert not coordinator.jobs
 
     asyncio.run(exercise())
 

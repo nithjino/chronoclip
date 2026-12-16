@@ -77,9 +77,6 @@ def normalize_display_name(value: str) -> str:
     if not normalized:
         message = "automation name cannot be empty"
         raise RegistryError(message)
-    if parse_automation_id(normalized) is not None:
-        message = "automation names cannot use the automation-ID format"
-        raise RegistryError(message)
     return normalized
 
 
@@ -182,16 +179,11 @@ class AutomationRegistry:
         """Return whether a Daily Automation definition is still retained."""
         return automation_id in self._automations
 
-    def resolve(self, selector: str) -> DailyAutomation:
-        """Resolve an immutable ID before a normalized display name."""
-        parsed_id = parse_automation_id(selector.strip())
-        if parsed_id is not None:
-            match = self._automations.get(parsed_id)
-        else:
-            key = normalize_display_name(selector).casefold()
-            match = next((item for item in self._automations.values() if item.name.casefold() == key), None)
+    def resolve(self, automation_id: str) -> DailyAutomation:
+        """Return the automation with this ID."""
+        match = self._automations.get(automation_id)
         if match is None:
-            message = f"automation does not exist: {selector}"
+            message = f"automation does not exist: {automation_id}"
             raise RegistryError(message)
         return match
 
@@ -262,6 +254,25 @@ class AutomationRegistry:
             message = "only paused or stopped automations can be resumed"
             raise RegistryError(message)
         return self._update(automation, status="active", consecutive_failures=0, next_retry_at=None, last_error=None)
+
+    def skip_to(self, selector: str, resume_day: date, *, now: datetime) -> DailyAutomation:
+        """Give up on a paused automation's pending days before resume_day, such as days Protect no longer has."""
+        automation = self.resolve(selector)
+        if automation.status != "paused":
+            message = "only a paused automation can skip days"
+            raise RegistryError(message)
+        today = now.astimezone(ZoneInfo(automation.timezone)).date()
+        if not automation.next_day < resume_day <= today:
+            message = f"choose a day after {automation.next_day.isoformat()}, up to {today.isoformat()}"
+            raise RegistryError(message)
+        return self._update(
+            automation,
+            status="active",
+            next_day=resume_day,
+            consecutive_failures=0,
+            next_retry_at=None,
+            last_error=None,
+        )
 
     def pause(self, selector: str, error: str) -> DailyAutomation:
         """Record a safety failure that requires explicit Resume."""

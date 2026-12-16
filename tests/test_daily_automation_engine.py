@@ -484,3 +484,48 @@ def test_engine_pauses_before_exporting_when_storage_is_full(tmp_path) -> None:
         assert registry.resolve(automation.id).next_day == date(2026, 8, 23)
 
     asyncio.run(exercise())
+
+
+def test_cancelled_export_pauses_instead_of_retrying(tmp_path) -> None:
+    async def exercise() -> None:
+        now = datetime(2026, 8, 23, 12, tzinfo=UTC)
+        camera = CameraInfo("camera-1", "Front", None, None)
+        registry = AutomationRegistry(tmp_path / "automations.json")
+        registry.load()
+        automation = registry.add(
+            name="Home",
+            cameras=(AutomationCamera(camera.id, camera.name),),
+            speed="600x",
+            output_directory=tmp_path,
+            timezone="UTC",
+            now=now,
+            next_day=date(2026, 8, 22),
+        )
+        calls = 0
+        started = asyncio.Event()
+
+        async def resolve(_automation):
+            return ResolvedAutomation(_connection(), (camera,))
+
+        async def export(_config, _camera, _path) -> None:
+            nonlocal calls
+            calls += 1
+            started.set()
+            await asyncio.Event().wait()
+
+        coordinator = ExportJobCoordinator()
+        engine = DailyAutomationEngine(
+            registry, coordinator, resolve_connection=resolve, exporter=export, now=lambda: now
+        )
+        run = asyncio.create_task(engine.run_due_once(automation.id))
+        await started.wait()
+        assert await coordinator.cancel(coordinator.jobs[0].id)
+
+        assert await run is False
+        paused = registry.resolve(automation.id)
+        assert paused.status == "paused"
+        assert "cancelled" in (paused.last_error or "")
+        assert paused.next_day == date(2026, 8, 22)
+        assert calls == 1
+
+    asyncio.run(exercise())

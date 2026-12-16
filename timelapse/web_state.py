@@ -272,6 +272,8 @@ class WebState:
         self.settings = settings
         self.jobs: dict[str, ExportJob] = {}
         self.version = 0
+        # Changes to lists and statuses, without byte progress, so browsers can skip reloading history.
+        self.list_version = 0
         self._protect = ProtectClients()
         self._camera_loader = camera_loader or partial(list_available_cameras, self._protect)
         self._thumbnail_loader = thumbnail_loader or partial(fetch_camera_thumbnail, self._protect)
@@ -419,25 +421,42 @@ class WebState:
             self._changed()
             return jobs
 
-    async def cancel_or_remove_job(self, job_id: str) -> str:
-        """Cancel an active job or delete a terminal job and its output file."""
+    async def cancel_job(self, job_id: str) -> JobStatus:
+        """Cancel a queued or running job; a job that already finished keeps its file and history."""
+        job = self.jobs.get(job_id)
+        if job is None:
+            message = "That export is no longer in the job list."
+            raise ValueError(message)
+        if not job.terminal:
+            await self._coordinator.cancel(job.id)
+        return job.status
+
+    async def remove_job(self, job_id: str) -> None:
+        """Delete a finished, failed or cancelled job and its output file."""
         async with self._job_mutation_lock:
             job = self.jobs.get(job_id)
             if job is None:
                 message = "That export is no longer in the job list."
                 raise ValueError(message)
-            if job.terminal:
-                await asyncio.to_thread(job.output.unlink, missing_ok=True)
-                del self.jobs[job_id]
-                try:
-                    await self._persist_jobs()
-                except Exception:
-                    self.jobs[job_id] = job
-                    raise
-                self._changed()
-                return "removed"
-        await self._coordinator.cancel(job.id)
-        return "cancelled"
+            if not job.terminal:
+                message = "Cancel this export before deleting it."
+                raise ValueError(message)
+            await asyncio.to_thread(job.output.unlink, missing_ok=True)
+            del self.jobs[job_id]
+            try:
+                await self._persist_jobs()
+            except Exception:
+                self.jobs[job_id] = job
+                raise
+            self._changed()
+
+    async def export_storage_bytes(self) -> int | None:
+        """Measure the export directory off the event loop, or None when it cannot be read."""
+        try:
+            return await asyncio.to_thread(self._output_storage_bytes)
+        except WebCapacityError:
+            _LOGGER.warning("Could not measure export storage", exc_info=True)
+            return None
 
     async def unlisted_exports(self) -> list[ExportFile]:
         """Return finished videos with no job in the list, newest first."""
@@ -544,6 +563,13 @@ class WebState:
         self._changed()
         return automation
 
+    async def skip_automation_days(self, automation_id: str, resume_day: date) -> DailyAutomation:
+        """Skip a paused automation's pending days before resume_day without exporting them, then resume."""
+        automation = self._automation_registry.skip_to(automation_id, resume_day, now=self.settings.now())
+        self._start_automation_task(automation.id)
+        self._changed()
+        return automation
+
     def _job_spec(self, job: ExportJob, config: Config) -> ExportJobSpec:
         """Describe a manual export using the coordinator-provided output."""
 
@@ -557,7 +583,7 @@ class WebState:
         job.total_bytes = progress.total_bytes
         job.bytes_per_second = progress.bytes_per_second
         job.elapsed_seconds = progress.elapsed_seconds
-        self._changed()
+        self._changed(progress=True)
 
     async def _coordinator_transition(self, runtime: CoordinatorJob) -> None:
         """Project coordinator state into the retained Web job history."""
@@ -651,12 +677,14 @@ class WebState:
             message = "The export queue is full. Wait for an active export to finish and try again."
             raise WebCapacityError(message)
 
+        # Same rule as Daily Automations: an export's size is unknown until it is on disk.
         quota_bytes = self.settings.web_storage_quota_mib * MEBIBYTE
         usage_bytes = await asyncio.to_thread(self._output_storage_bytes)
-        per_job_bytes = self.settings.max_download_mib * MEBIBYTE or quota_bytes
-        reserved_bytes = sum(not job.terminal for job in self._coordinator.jobs) * per_job_bytes
-        if usage_bytes + reserved_bytes + requested_jobs * per_job_bytes > quota_bytes:
-            message = "The configured export storage quota cannot reserve space for this request."
+        if usage_bytes >= quota_bytes:
+            message = (
+                f"The export storage quota is full ({format_bytes(usage_bytes)} of {format_bytes(quota_bytes)}). "
+                "Delete old exports and try again."
+            )
             raise WebCapacityError(message)
 
     def _output_storage_bytes(self) -> int:
@@ -700,8 +728,10 @@ class WebState:
             for job in terminal[:excess]:
                 del self.jobs[job.id]
 
-    def _changed(self) -> None:
+    def _changed(self, *, progress: bool = False) -> None:
         self.version += 1
+        if not progress:
+            self.list_version += 1
 
     def _stored_job(self, item: dict[str, object]) -> ExportJob:
         camera = cast("dict[str, str | None]", item["camera"])
@@ -831,3 +861,7 @@ class WebState:
         finally:
             with suppress(FileNotFoundError):
                 probe.unlink()
+        # A hard kill mid-download leaves its hidden temporary file, which still counts toward the quota.
+        for leftover in directory.glob(".*.part"):
+            with suppress(OSError):
+                leftover.unlink()

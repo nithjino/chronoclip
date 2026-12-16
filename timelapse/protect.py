@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import os
 import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING
 from urllib.parse import ParseResult, urlparse
 
 from platformdirs import user_config_path
@@ -55,15 +54,6 @@ class CameraInfo:
     name: str
     state: str | None
     model: str | None
-
-
-@dataclass(frozen=True)
-class _ClientKey:
-    instance_url: str
-    username: str
-    password_digest: str
-    token_digest: str
-    verify_ssl: bool
 
 
 class _RetryingProtectApiClient(ProtectApiClient):
@@ -149,19 +139,19 @@ def parse_connection(instance_url: str) -> ProtectConnection:
     """Validate a Protect URL and derive its export endpoint."""
     parsed = urlparse(instance_url)
     if parsed.scheme != "https" or not parsed.hostname:
-        message = "--instance must be a URL like https://192.168.1.108/proxy/protect/integration/v1"
+        message = "UNIFI_PROTECT_URL must be a URL like https://192.168.1.108/proxy/protect/integration/v1"
         raise TimelapseError(message)
     if parsed.username or parsed.password:
-        message = "--instance must not contain embedded credentials; use --token instead"
+        message = "UNIFI_PROTECT_URL must not contain embedded credentials; use UNIFI_PROTECT_TOKEN instead"
         raise TimelapseError(message)
     if parsed.query or parsed.fragment:
-        message = "--instance must not contain a query string or fragment"
+        message = "UNIFI_PROTECT_URL must not contain a query string or fragment"
         raise TimelapseError(message)
 
     try:
         port = parsed.port or 443
     except ValueError as exc:
-        message = f"invalid port in --instance: {exc}"
+        message = f"invalid port in UNIFI_PROTECT_URL: {exc}"
         raise TimelapseError(message) from exc
     return ProtectConnection(parsed.hostname, port, _build_export_path(parsed))
 
@@ -197,39 +187,24 @@ def create_client(config: ConnectionSettings, connection: ProtectConnection) -> 
 
 
 class ProtectClients:
-    """Own one client per credential set, and per-console thumbnail slots, until closed."""
+    """Own the one Protect client, created by the first operation that needs it, until closed."""
 
     def __init__(self) -> None:
-        """Start empty; clients are created by the first operation that needs them."""
-        self._clients: dict[_ClientKey, ProtectApiClient] = {}
-        self._thumbnail_slots: dict[tuple[str, int], asyncio.Semaphore] = {}
-
-    async def __aenter__(self) -> Self:
-        """Enter a scope that closes every client on exit."""
-        return self
-
-    async def __aexit__(self, *_exc_info: object) -> None:
-        """Close every client created in this scope."""
-        await self.close()
+        """Start without a client; exports are limited by the job coordinator, thumbnails here."""
+        self._client: ProtectApiClient | None = None
+        self.thumbnail_slots = asyncio.Semaphore(THUMBNAIL_SLOTS)
 
     def get(self, config: ConnectionSettings, connection: ProtectConnection) -> ProtectApiClient:
-        """Return the shared client for these credentials."""
-        key = _client_key(config)
-        client = self._clients.get(key)
-        if client is None:
-            client = self._clients[key] = create_client(config, connection)
-        return client
-
-    def thumbnail_slots(self, connection: ProtectConnection) -> asyncio.Semaphore:
-        """Return the thumbnail limit for one console; exports are limited by the job coordinator."""
-        return self._thumbnail_slots.setdefault((connection.host, connection.port), asyncio.Semaphore(THUMBNAIL_SLOTS))
+        """Return the shared client; the web app has one set of credentials."""
+        if self._client is None:
+            self._client = create_client(config, connection)
+        return self._client
 
     async def close(self) -> None:
-        """Close all clients; a later operation starts fresh ones."""
-        clients = tuple(self._clients.values())
-        self._clients.clear()
-        self._thumbnail_slots.clear()
-        await asyncio.gather(*(_close_client(client) for client in clients), return_exceptions=True)
+        """Close the client; a later operation starts a fresh one."""
+        client, self._client = self._client, None
+        if client is not None:
+            await _close_client(client)
 
 
 async def load_cameras(client: ProtectApiClient) -> list[CameraInfo]:
@@ -263,16 +238,6 @@ def camera_id(camera: CameraInfo | PublicCamera) -> str:
         message = "selected camera is missing an id"
         raise TimelapseError(message)
     return value
-
-
-def _client_key(config: ConnectionSettings) -> _ClientKey:
-    return _ClientKey(
-        instance_url=config.instance_url.rstrip("/"),
-        username=config.username,
-        password_digest=hashlib.sha256(config.password.encode()).hexdigest(),
-        token_digest=hashlib.sha256(config.token.encode()).hexdigest(),
-        verify_ssl=config.verify_ssl,
-    )
 
 
 def _parse_retry_after(response: ClientResponse) -> float | None:

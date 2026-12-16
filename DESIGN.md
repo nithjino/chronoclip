@@ -1,43 +1,34 @@
 ---
 name: TimeLapse
-description: A dark, quiet workbench for turning UniFi Protect footage into timelapse exports.
+description: Studio + Workbench. A dark editing studio for turning UniFi Protect footage into timelapse exports.
 colors:
-  canvas: "#111214"
-  panel: "#1a1b1e"
-  control: "#232529"
-  hover: "#303237"
-  hairline: "rgb(240 242 248 / 10%)"
-  ink: "#f2f3f5"
-  ink-secondary: "#bec1c8"
-  ink-muted: "#9b9fa9"
-  signal-amber: "#ffc857"
-  signal-amber-hover: "#ffd682"
-  amber-ink: "#221a0c"
-  ok-green: "#71cba2"
-  fault-coral: "#ff9996"
+  canvas: "#0a0a0b"
+  sidebar: "#161618"
+  panel: "#19191b"
+  control: "#242427"
+  hover: "#2e2e32"
+  divider: "#313134"
+  ink: "#f1f1f2"
+  ink-muted: "#a3a3a9"
+  signal-orange: "#ff7647"
+  signal-orange-hover: "#ff8c63"
+  orange-ink: "#1c0c05"
+  orange-soft: "rgb(255 118 71 / 14%)"
+  ok-green: "#5fd39a"
+  caution: "#ffb35c"
+  fault: "#ff8f85"
   backdrop: "rgb(0 0 0 / 68%)"
-  selection: "rgb(255 200 87 / 28%)"
 typography:
-  login-title:
+  page-title:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "28px"
-    fontWeight: 500
+    fontWeight: 600
     lineHeight: "36px"
-  headline:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "22px"
-    fontWeight: 500
-    lineHeight: "28px"
-  dialog-title:
+  section-title:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "18px"
-    fontWeight: 500
-    lineHeight: "28px"
-  touch-input:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "16px"
-    fontWeight: 400
-    lineHeight: "20px"
+    fontWeight: 600
+    lineHeight: "26px"
   title:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "15px"
@@ -49,26 +40,26 @@ typography:
     fontWeight: 400
     lineHeight: "20px"
     fontFeature: "tnum"
-  label:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 500
-    lineHeight: "20px"
   caption:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "16px"
-  mono:
-    fontFamily: "ui-monospace, SFMono-Regular, Consolas, Liberation Mono, monospace"
-    fontSize: "13px"
-    fontWeight: 400
+  timecode:
+    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
+    fontSize: "14px"
+    fontWeight: 500
     lineHeight: "20px"
+  estimate:
+    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
+    fontSize: "27px"
+    fontWeight: 500
+    lineHeight: "1"
 rounded:
-  progress: "4px"
-  control: "8px"
-  toast: "12px"
-  panel: "16px"
+  progress: "3px"
+  control: "6px"
+  frame: "8px"
+  panel: "12px"
   dot: "50%"
 spacing:
   xs: "4px"
@@ -79,217 +70,137 @@ spacing:
   xxl: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.signal-amber}"
-    textColor: "{colors.amber-ink}"
+    backgroundColor: "{colors.signal-orange}"
+    textColor: "{colors.orange-ink}"
     typography: "{typography.title}"
     rounded: "{rounded.control}"
-    height: "44px"
-    width: "100%"
+    height: "48px"
   button-primary-hover:
-    backgroundColor: "{colors.signal-amber-hover}"
+    backgroundColor: "{colors.signal-orange-hover}"
   button-secondary:
     backgroundColor: "{colors.control}"
-    textColor: "{colors.ink-secondary}"
-    typography: "{typography.label}"
-    rounded: "{rounded.control}"
-    padding: "4px 12px"
-    height: "36px"
-  button-secondary-hover:
-    backgroundColor: "{colors.hover}"
     textColor: "{colors.ink}"
-  button-small:
-    backgroundColor: "{colors.control}"
-    textColor: "{colors.ink-secondary}"
     rounded: "{rounded.control}"
-    padding: "4px 8px"
-    height: "32px"
-  button-text:
-    textColor: "{colors.ink-secondary}"
-    rounded: "{rounded.control}"
-    padding: "4px 8px"
-    height: "32px"
-  input:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
     height: "40px"
-  camera-option:
+  button-icon:
+    textColor: "{colors.ink-muted}"
+    rounded: "{rounded.control}"
+    height: "40px"
+    width: "40px"
+  input:
+    backgroundColor: "{colors.control}"
     textColor: "{colors.ink}"
     rounded: "{rounded.control}"
-    padding: "8px 12px"
-    height: "56px"
-  camera-option-selected:
-    backgroundColor: "{colors.control}"
-  speed-option:
-    textColor: "{colors.ink-secondary}"
+    height: "44px"
+  camera-row-selected:
+    backgroundColor: "{colors.orange-soft}"
     rounded: "{rounded.control}"
-    height: "36px"
   speed-option-selected:
-    textColor: "{colors.signal-amber}"
+    backgroundColor: "{colors.orange-soft}"
+    textColor: "{colors.signal-orange}"
   segmented-control:
     backgroundColor: "{colors.canvas}"
-    rounded: "{rounded.toast}"
+    rounded: "{rounded.frame}"
     padding: "4px"
   segmented-control-selected:
-    backgroundColor: "{colors.hover}"
+    backgroundColor: "{colors.control}"
     textColor: "{colors.ink}"
-    height: "32px"
   panel:
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.panel}"
-    padding: "24px"
-  toast:
-    backgroundColor: "{colors.control}"
-    rounded: "{rounded.toast}"
-    padding: "12px"
+    padding: "32px"
 ---
 
 # Design System: TimeLapse
 
 ## Overview
 
-**Creative North Star: "The Workbench"**
+**Creative North Star: "Studio + Workbench"**
 
-TimeLapse is a plain, well-kept tool laid out on a dark bench. Everything on it is there to be used: a camera list, a time range, a speed, two frames to check, one button to start, and a list of exports that tells you exactly where each one stands. Nothing is ornamental. Labels say what a control does in the product's own words (Daily Automation, Export Job), and numbers sit in tabular figures so sizes, times and progress line up and can be compared at a glance.
+TimeLapse looks like a small editing studio. Create puts the footage in the middle, like a video editor: cameras on the left, the start and end frames compared in one viewer, a timeline below and export settings on the right. Exports is a playback library. Daily Automations is a list of standing jobs beside a form to make a new one. An activity strip along the bottom keeps a running export in view on every screen.
 
-The surface is dark and flat. Depth comes from three close tones (canvas, panel, control) and 1px hairlines, never from shadows or glow. One warm color, Signal Amber, marks the single thing that matters in each place: the primary action, the current selection, an export in progress, keyboard focus. Green and coral appear only as small status signals. The type is one family, Geist, at a narrow range of sizes and two weights, so hierarchy comes from placement and spacing more than from scale.
+The surface is near-black and mostly flat. Signal Orange marks what the user is acting on: the current view, the selected cameras and speed, the timeline handles, progress and the primary action. Green, caution amber and coral appear only as status words with an icon. Interface text is Geist; timecodes, transfer figures and the estimated length use IBM Plex Mono, so they read like an editor's counters.
 
-This system rejects four looks by name: anything that resembles Ubiquiti's UniFi consoles (the project is independent and must not look official), generic SaaS styling (purple gradients, glows, glassy cards, emoji, big hero numbers), surveillance-ops styling (red alerts, scanlines, CCTV-monitor or hacker aesthetics), and a light theme. The dashboard is dark-only.
+Avoid four looks: anything resembling Ubiquiti's UniFi consoles (the project is independent), generic SaaS styling (purple gradients, glassy cards, emoji, hero numbers), surveillance-ops styling (red alert fills, scanlines, CCTV frames), and a light theme.
 
-**Key Characteristics:**
-- Dark-only, flat, tonal layering with hairline borders
-- One accent, Signal Amber, spent on one thing per region
-- Single typeface (Geist variable) with tabular numbers throughout
-- Dense but calm: 4px base rhythm, 8px control radius, 16px panel radius
-- Status shown by small 8px dots and short words, not banners or fills
-- Layout reflows by container width so the panel works in split screens
+**Key characteristics:**
+- Dark only, with tonal layers (canvas, sidebar, panel, control) and 1px dividers
+- One accent, Signal Orange, with dark text on top of it
+- Geist for interface text and IBM Plex Mono for numbers that move
+- Three views behind hash links, sharing one shell, one event stream and one activity strip
+- The desktop layout fits 1440 × 900 without scrolling; phones get one scrolling column and bottom navigation
 
 ## Colors
 
-A near-black neutral ramp with cool-grey ink, one warm amber signal, and two muted status hues.
-
-### Primary
-- **Signal Amber** (#ffc857): the primary button fill, selected camera border (at 55% alpha), selected speed text, progress fill, running-job dot, storage-low dot, the brand mark, focus outlines and native `accent-color`. Hover lightens to #ffd682. Text on amber is **Amber Ink** (#221a0c), never white.
+### Accent
+- **Signal Orange** (#ff7647): active tab underline and label, selected camera border (55% alpha) and fill (14% alpha), selected speed, timeline handles and range fill, IN/OUT labels, progress, the primary button, focus outlines and `accent-color`. Hover is #ff8c63. Text on orange is **Orange Ink** (#1c0c05), never white.
 
 ### Neutral
-- **Canvas** (#111214): the page background, and the inset background of inputs, previews and the segmented control.
-- **Panel** (#1a1b1e): panels and dialogs.
-- **Control** (#232529): resting buttons, selected camera cards, toasts.
-- **Hover** (#303237): hovered controls, the checked segment, the empty progress track.
-- **Hairline** (rgb(240 242 248 / 10%)): every border and divider.
-- **Ink** (#f2f3f5): headings, values, input text, hovered text.
-- **Ink Secondary** (#bec1c8): button labels, field labels, ranges and descriptions.
-- **Ink Muted** (#9b9fa9): counts, file names, notes, placeholders, the idle status dot.
-- **Backdrop** (rgb(0 0 0 / 68%)): the dimmed page behind an open dialog.
-- **Selection** (rgb(255 200 87 / 28%)): text selection highlight. The text cursor is Signal Amber, and scrollbars use Hover on Canvas.
+- **Canvas** (#0a0a0b): page background, viewer stage, segmented-control track.
+- **Sidebar** (#161618): camera sidebar, export settings, activity strip, bottom navigation.
+- **Panel** (#19191b): forms, queue cards, dialogs, menus.
+- **Control** (#242427): inputs, buttons, the checked segment, empty progress tracks.
+- **Hover** (#2e2e32): hovered buttons.
+- **Divider** (#313134): every border and rule.
+- **Ink** (#f1f1f2) and **Ink Muted** (#a3a3a9).
 
 ### Status
-- **OK Green** (#71cba2): connected server and completed-job dots only.
-- **Fault Coral** (#ff9996): failed-job dot, error text and the hover color of destructive text buttons.
-
-### Named Rules
-**The One Signal Rule.** Signal Amber marks the single most important thing in a region. If two amber elements compete in the same panel section, one of them is wrong.
-
-**The Dot Not Flood Rule.** Status color lives in an 8px dot or a line of text. Never fill a card, row or banner with green, amber or coral.
+Each status color appears beside a word and an icon, never on its own.
+- **OK Green** (#5fd39a): Ready, Active, server connected.
+- **Caution** (#ffb35c): Paused, rate limited, low disk space, a nearly full storage meter.
+- **Fault** (#ff8f85): Failed, error text, hovered delete buttons.
 
 ## Typography
 
-**Body and Display Font:** Geist (self-hosted variable woff2, weights 100–900), falling back to `system-ui, sans-serif`. Neutral, slightly technical, very legible at 13–14px.
-**Mono Font:** `ui-monospace, SFMono-Regular, Consolas, Liberation Mono, monospace`, for file paths and preview timestamps only.
-
-All text uses `font-variant-numeric: tabular-nums` from `:root`.
-
-### Hierarchy
-- **Login Title** (500, 28px, 36px line height): the sign-in card heading only.
-- **Headline** (500, 22px, 28px): panel headings such as "New export", "Export activity", "Daily automations".
-- **Dialog Title** (500, 18px): dialog headings; the brand name uses the same size at 600.
-- **Title** (500, 15px, 20px): form section headings, job and automation names, the primary button label.
-- **Body** (400, 14px, 20px): default text and input values.
-- **Label** (500, 13px): button labels; secondary text such as field labels, ranges and notes uses the same 13px at weight 400.
-- **Caption** (400, 12px, 16px): `small` metadata, file names, progress details, daily tags.
-- **Mono** (400, 13px / 12px in captions): file paths and frame timestamps.
-- **Touch Input** (400, 16px): login inputs, and every input under 680px, so phones don't zoom on focus.
-
-**The Two Weights Rule.** Use 400 and 500. The primary button (600) and the brand name (600) are the only exceptions.
+- **Geist** (self-hosted variable woff2) at 400, 500 and 600. Page titles 28px/600, section titles 18px/600, names and button labels 15px/500, body 14px, captions 12px. Tabular numbers everywhere.
+- **IBM Plex Mono** (self-hosted 400 and 500 woff2, SIL OFL; see `static/IBM-PLEX-MONO-LICENSE.txt`) for IN/OUT timecodes, ruler labels, speeds, the estimated length (27px/500), progress percentages, byte counts and file names.
+- Inputs are at least 15px so phones don't zoom on focus.
 
 ## Layout
 
-- **Shell:** max width 1504px, centered, 32px side padding (20px under 1100px, 12px under 680px). A 72px top bar sits above a hairline.
-- **Workspace:** two columns at a 12fr / 13fr ratio with 24px gaps: the export form on the left, export activity and Daily Automations stacked on the right. One column under 960px.
-- **Panels:** 24px padding (20px under 1100px, 16px under 680px). Each panel is a size container; its contents reflow at 520px, 420px and 360px of panel width, not viewport width.
-- **Rhythm:** 4px base. Common steps are 4, 8, 12, 16, 24 and 32px. Form sections are separated by 16px padding and a hairline, not by cards.
-- **Grids inside the form:** two-up for cameras, date fields and previews (8–12px gaps); five-up for speeds.
-- **Lists:** job and automation rows are separated by hairlines with 16px vertical padding, not boxed. The job list scrolls after five rows.
-- **Touch:** under 680px, inputs go to 16px text and small buttons grow to 40px high.
+- **Shell:** a 62px header (brand, view tabs, server status, account menu), the current view, and a 64px activity strip that only appears while exports are queued or running.
+- **Create (desktop):** 254px camera sidebar, a centered stage, and a 342px export settings column. The stage is a CSS size container: the 16:9 viewer and the timeline share one width, as wide as the stage's height allows, so the viewer grows when the sidebar is closed. Start export stays visible without scrolling at 1440 × 900.
+- **Exports:** a 500px list (queue, filters, history, Older exports) beside a sticky player with file details.
+- **Daily Automations:** the automation list beside a 460px creation form.
+- **Narrowing:** below 1100px the sidebar starts closed and the library and automations stack. Below 860px everything becomes one scrolling column: cameras open from a compact picker as a drawer, the view tabs move to a fixed bottom bar, and the activity strip shrinks to one line above it. Safe-area insets are respected and touch targets are at least 44px.
 
-## Elevation & Depth
+## Elevation and shapes
 
-Flat. There are no `box-shadow`s anywhere in the system. Depth is tonal: Canvas (lowest) → Panel → Control → Hover, with Hairline borders defining every edge. The only overlay effect is the dialog backdrop (`rgb(0 0 0 / 68%)`).
+Tones and dividers separate surfaces. Shadows are only used on things that float above the page: toasts, the account menu, the phone camera drawer, and the white divider handle in the viewer. Radii are 6px for controls, 8px for frames and the segmented track, 12px for panels and dialogs.
 
-**The No Shadow Rule.** Separate things with a tone step or a hairline. If something seems to need a shadow to stand out, it needs a different tone or less around it instead.
-
-## Shapes
-
-- **Control radius (8px):** buttons, inputs, selects, camera cards, speed chips, preview frames.
-- **Toast radius (12px):** toasts, inline errors, the segmented-control track.
-- **Panel radius (16px):** panels and dialogs.
-- **Progress radius (4px):** the 8px-tall progress bar.
-- **Round:** 8px status dots and the 16px spinner.
-- **Borders:** always 1px Hairline. Selection changes the border color (amber at 55%), never its width.
-- **Icons:** Lucide, 16px, 1.5px stroke, round caps and joins, inline SVG with `currentColor`.
-- **Brand mark:** a 36px corner-bracket frame (viewfinder corners) around a "TL" monogram, stroked in Signal Amber.
+Icons are Lucide (16–20px, 1.75 stroke, `currentColor`, inline SVG). The brand mark is two bars and a play triangle in Signal Orange, also used for the favicon.
 
 ## Components
 
+### Comparison viewer (signature)
+A 16:9 stage holding the start frame and the end frame at the same scale and crop. In Compare, a white vertical divider starts at 50%; the start frame shows to its left and the end frame to its right, with mono **IN** and **OUT** timecodes in the upper corners. A transparent range input covering the stage moves the divider by drag, swipe or arrow keys; Enter or a double-click recenters it. The divider never changes export times or loads frames. Start and End show one frame at full width. Live fallbacks read **LIVE**, and a missing frame is explained in its own half.
+
+### Timeline ruler (signature)
+The selected day from 00:00 to 24:00 with hour ticks, an orange-tinted selection, and two orange handles, which are native range inputs in 5-minute steps. The handles and the date and time fields stay in sync. Moving a handle from Full day switches to Exact range. The ruler is hidden for ranges it cannot show exactly, such as overnight or multi-day ranges; it never clamps them.
+
+### Camera rows
+A thumbnail, the camera name, model and any non-connected state, and a custom checkbox. Selected rows get an orange border and soft orange fill. Thumbnails load lazily, two at a time, once rows are visible.
+
+### Activity strip and queue
+The strip shows the leading job's camera, range and speed, an orange status word, a progress bar (indeterminate when the size is unknown), percentage, bytes and rate, a "+N more" count and View exports. The Exports view lists every queued and running job above the history, each with Cancel. The Exports tab carries a count of active jobs.
+
+### History rows
+A neutral film placeholder (no Protect frame per row), name with an optional Daily badge, range and speed, size, and a status word. Ready rows open in the player; failed and cancelled rows offer Retry and Delete. The selected row has the orange selection treatment.
+
 ### Buttons
-Quiet by default; only one is loud.
-- **Primary** (Start export, Sign in): full width, 44px, Signal Amber fill, Amber Ink 15px/600 label, no border. Hover #ffd682.
-- **Secondary** (default `button`): Control fill, Hairline border, Ink Secondary 13px/500 label, 36px high, 4px 12px padding, 8px gap for a leading icon. Hover goes to Hover fill and Ink text.
-- **Small** (Download, Play on job rows): as secondary at 32px high with 4px 8px padding.
-- **Text** (Refresh, Cancel, Delete, Remove): transparent fill and border, 32px high. Destructive text buttons turn Fault Coral on hover.
-- **Icon** (info, dialog close, toast dismiss): 32×32 transparent square.
-- **States:** focus shows a 2px Signal Amber outline at 2px offset; disabled drops to 60% opacity. Transitions are 140ms on background, border and color.
-
-### Inputs and selects
-40px high (44px on login), Canvas fill so they read as inset, Hairline border, 12px side padding, 14px Ink text. Hover strengthens the border to Ink Muted. Disabled keeps full opacity with muted text. Field labels sit 4px above in 13px Ink Secondary.
-
-### Camera option (signature)
-A 56px tile with a native checkbox, the camera name in Ink and model plus connection in Caption below. Hover fills with Control. Checked tiles take Control fill and a 55%-alpha Signal Amber border.
-
-### Speed chips and segmented control
-Speed chips are five equal 36px chips with hidden radios; the checked chip turns its label Signal Amber. The segmented control (Full day / Exact range) is a Canvas track with 4px padding and 12px radius; the checked segment is a Hover-filled 32px pill with Ink text.
-
-### Frame preview
-A 16:9 Canvas frame at 8px radius with the image `object-fit: contain`, captioned below with "Start"/"End" and a mono timestamp.
-
-### Job row (signature)
-Name (Title) with an optional "Daily" caption tag; range, date and speed in 13px Ink Secondary; status at top right as an 8px dot plus word (amber Exporting, green Ready, coral Failed); file size beneath. A running job shows an 8px amber progress bar with percentage, transferred size and rate in Caption. When Protect doesn't report the total size, the bar shows a sliding amber band instead of a fill. The footer holds a collapsible "File name" (mono path, select-all) and right-aligned actions.
-
-### Daily Automation row
-Name in Title, cameras and state/speed in 13px Ink Secondary, "Last processed day" in Caption. A paused automation's "Needs attention" is Signal Amber, and its error is Fault Coral. Start/Stop as a small button and Remove as a text button, aligned right.
-
-### Dialogs and toasts
-Dialogs use Panel fill, 16px radius, a hairline-separated 16px 20px heading with an icon close button; content rows are split by hairlines. Toasts stack bottom-right (max 400px), Control fill, 12px radius, 12px padding, with an icon, message and dismiss button. Error toasts color only their icon Fault Coral.
+Primary is orange and spent on one action per view (Start export, New export, Create Daily Automation, Sign in). Secondary buttons are Control-filled with a divider border. Icon buttons are 40px squares. Every destructive action asks for confirmation.
 
 ## Do's and Don'ts
 
-### Do:
-- **Do** keep every surface on the Canvas → Panel → Control → Hover ramp with 1px Hairline borders.
-- **Do** spend Signal Amber (#ffc857) on one element per region: the primary action, the selection, progress or focus.
-- **Do** show status as an 8px dot plus a short word.
-- **Do** use Geist at 400 or 500 with tabular numbers, and mono only for paths and timestamps.
-- **Do** use Lucide icons at 16px with a 1.5px stroke, inline and `currentColor`.
-- **Do** reflow panel contents with container queries so the form works at any panel width.
-- **Do** keep 2px Signal Amber focus outlines on every interactive element and honor `prefers-reduced-motion`.
+### Do
+- **Do** keep surfaces on the Canvas, Sidebar, Panel and Control tones with Divider borders.
+- **Do** use Signal Orange for selection, progress, handles and the one primary action per view.
+- **Do** pair every status color with a word and an icon.
+- **Do** use IBM Plex Mono for timecodes and transfer figures, and Geist for everything else.
+- **Do** keep 2px orange focus outlines and honor `prefers-reduced-motion`.
 
-### Don't:
-- **Don't** add `box-shadow`, glow, blur or gradients. The one exception is the hard-edged sliding band on a progress bar of unknown length.
-- **Don't** imitate Ubiquiti's UniFi consoles: no UniFi blue, no UniFi icons or layout cues.
-- **Don't** use generic SaaS styling: purple gradients, glassy cards, emoji or oversized hero statistics.
-- **Don't** use surveillance-ops styling: red alert fills, scanlines, CCTV-monitor frames or terminal-green text.
-- **Don't** add a light theme; the dashboard is dark-only (`color-scheme: dark`).
-- **Don't** fill rows, cards or banners with status colors.
-- **Don't** put white text on Signal Amber; use Amber Ink (#221a0c).
-- **Don't** introduce a second typeface or weights beyond 400, 500 and 600.
+### Don't
+- **Don't** imitate UniFi or Ubiquiti visuals, and keep the independence disclaimer.
+- **Don't** add a light theme, gradients, glows or glassy cards.
+- **Don't** put white text on orange.
+- **Don't** fill whole rows or banners with status colors. The one exception is the caution-tinted error box on a paused automation, which carries its recovery step.
