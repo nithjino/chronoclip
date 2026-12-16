@@ -361,7 +361,7 @@ def test_job_list_shows_size_and_playback_for_each_status(
         assert "No exports yet" not in job_card
         assert "data-video-url" not in job_card
         return
-    assert "Jul 20, 2026 · 08:00\u201310:00 · 120x" in job_card
+    assert "Jul 20, 2026 · 08:00\u201310:00 · 120\u00d7" in job_card
     assert ("data-video-url" in job_card) is (status == "completed")
     if file_size is None:
         assert "job-file-size" not in job_card
@@ -388,7 +388,7 @@ def test_full_day_web_export_uses_date_only_filename(tmp_path: Path) -> None:
         jobs_html = _wait_for_completed_jobs(client, state)
 
     job = next(iter(state.jobs.values()))
-    assert "Jul 20, 2026 · Full day · 600x" in jobs_html
+    assert "Jul 20, 2026 · Full day · 600\u00d7" in jobs_html
     assert created.status_code == 200
     assert job.full_day is True
     assert job.start == datetime(2026, 7, 20, tzinfo=timezone)
