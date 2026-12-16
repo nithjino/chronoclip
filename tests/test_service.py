@@ -67,13 +67,10 @@ def _config() -> Config:
 class _FakeClients:
     def __init__(self, client: _FakeClient) -> None:
         self.client = client
-        self.thumbnails = asyncio.Semaphore(2)
+        self.thumbnail_slots = asyncio.Semaphore(2)
 
     def get(self, _config: Config, _connection: object) -> _FakeClient:
         return self.client
-
-    def thumbnail_slots(self, _connection: object) -> asyncio.Semaphore:
-        return self.thumbnails
 
 
 def _clients(client: _FakeClient) -> ProtectClients:

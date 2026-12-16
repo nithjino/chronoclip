@@ -143,10 +143,11 @@ def test_session_scope_reuses_and_closes_one_client(monkeypatch: pytest.MonkeyPa
 
     async def exercise() -> tuple[object, object]:
         connection = parse_connection(config.instance_url)
-        async with ProtectClients() as clients:
-            first = clients.get(config, connection)
-            second = clients.get(config, connection)
-            assert cast("FakeClient", first).closed is False
+        clients = ProtectClients()
+        first = clients.get(config, connection)
+        second = clients.get(config, connection)
+        assert cast("FakeClient", first).closed is False
+        await clients.close()
         return first, second
 
     first, second = asyncio.run(exercise())
@@ -171,8 +172,9 @@ def test_failed_client_cleanup_is_contained(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(protect_module, "create_client", lambda _config, _connection: FakeClient())
 
     async def exercise() -> None:
-        async with ProtectClients() as clients:
-            clients.get(config, parse_connection(config.instance_url))
+        clients = ProtectClients()
+        clients.get(config, parse_connection(config.instance_url))
+        await clients.close()
 
     asyncio.run(exercise())
 
@@ -260,17 +262,6 @@ def test_login_is_shared_and_reused_after_a_restart(monkeypatch: pytest.MonkeyPa
     asyncio.run(exercise())
 
     assert logins == 1
-
-
-def test_thumbnail_slots_are_shared_per_console() -> None:
-    clients = ProtectClients()
-    connection = parse_connection("https://protect.local")
-
-    slots = clients.thumbnail_slots(connection)
-
-    assert slots is clients.thumbnail_slots(connection)
-    assert slots is not clients.thumbnail_slots(parse_connection("https://other.local"))
-    assert slots._value == protect_module.THUMBNAIL_SLOTS
 
 
 def test_load_cameras_returns_sorted_detached_camera_info() -> None:

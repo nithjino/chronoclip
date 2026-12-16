@@ -808,9 +808,9 @@ def test_web_export_queue_bounds_concurrency_duration_and_capacity(tmp_path: Pat
 
 
 def test_web_storage_quota_refuses_export_with_http_429(tmp_path: Path) -> None:
-    settings = replace(_settings(tmp_path), max_download_mib=1, web_storage_quota_mib=1)
+    settings = replace(_settings(tmp_path), max_download_mib=0, web_storage_quota_mib=1)
     settings.output_dir.mkdir(parents=True)
-    (settings.output_dir / "existing.mp4").write_bytes(b"x")
+    (settings.output_dir / "existing.mp4").write_bytes(b"x" * 1024 * 1024)
     state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
     app = create_app(settings, state=state)
 
@@ -828,6 +828,39 @@ def test_web_storage_quota_refuses_export_with_http_429(tmp_path: Path) -> None:
     assert response.status_code == 429
     assert "storage quota" in response.text
     assert not state.jobs
+
+
+def test_startup_removes_partial_downloads_left_by_a_hard_kill(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.output_dir.mkdir(parents=True)
+    partial_download = settings.output_dir / ".video.mp4.abc123.part"
+    partial_download.write_bytes(b"x")
+    finished = settings.output_dir / "video.mp4"
+    finished.write_bytes(b"x")
+    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
+
+    async def exercise() -> None:
+        await state.start()
+        await state.close()
+
+    asyncio.run(exercise())
+
+    assert not partial_download.exists()
+    assert finished.exists()
+
+
+def test_unlimited_download_size_still_allows_exports_under_the_quota(tmp_path: Path) -> None:
+    settings = replace(_settings(tmp_path), max_download_mib=0, web_storage_quota_mib=1)
+    settings.output_dir.mkdir(parents=True)
+    (settings.output_dir / "existing.mp4").write_bytes(b"x")
+    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
+
+    async def exercise() -> None:
+        start = datetime(2026, 7, 20, 8, tzinfo=UTC)
+        await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "600x")
+        await state.close()
+
+    asyncio.run(exercise())
 
 
 def test_job_persistence_failure_rolls_back_without_starting_export(
@@ -945,6 +978,41 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
         removed = client.delete(f"/actions/automations/{automation.id}")
         assert removed.status_code == 200
         assert automation.id not in state.automations
+
+
+def test_paused_web_automation_can_skip_missing_days_in_one_step(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    state.settings.data_dir.mkdir(parents=True)
+    state.settings.output_dir.mkdir(parents=True)
+    state._automation_registry.load()
+    automation = state._automation_registry.add(
+        name="Front Door",
+        cameras=(AutomationCamera("camera-1", "Front Door"),),
+        speed="600x",
+        output_directory=state.settings.output_dir,
+        timezone="UTC",
+        next_day=date(2026, 7, 1),
+    )
+    url = f"/actions/automations/{automation.id}/skip"
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+
+    with _client(app) as client:
+        assert client.post(url, data={"resume_day": "2026-07-10"}).status_code == 400  # not paused
+        state._automation_registry.pause(automation.id, "Protect no longer has this footage.")
+        listing = client.get("/partials/automations").text
+        assert 'name="resume_day"' in listing
+        assert 'min="2026-07-02"' in listing
+        assert client.post(url, data={"resume_day": "2026-07-01"}).status_code == 400
+        assert client.post(url, data={"resume_day": tomorrow}).status_code == 400
+        skipped = client.post(url, data={"resume_day": "2026-07-10"})
+
+    assert skipped.status_code == 200
+    assert "resumed from Jul 10, 2026" in skipped.text
+    resumed = state.automations[automation.id]
+    assert resumed.status == "active"
+    assert resumed.next_day == date(2026, 7, 10)
+    assert resumed.last_completed_day is None
+    assert resumed.last_error is None
 
 
 def test_web_automation_edit_keeps_progress_and_offline_cameras(tmp_path: Path) -> None:
@@ -1127,7 +1195,7 @@ def test_daily_export_reports_progress_to_the_job_list(tmp_path: Path) -> None:
         await state.start()
         await state.create_automation("Front Door", ["camera-1"], "600x")
         for _ in range(100):
-            if seen and not state._coordinator.active_count:
+            if seen and not state._coordinator.jobs:
                 break
             await asyncio.sleep(0.01)
         await state.close()

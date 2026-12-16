@@ -75,7 +75,7 @@ async def fetch_camera_thumbnail(
     client = clients.get(config, connection)
     async with _operation_timeout(config.request_timeout_seconds, f"Thumbnail request for {camera.name}"):
         try:
-            async with clients.thumbnail_slots(connection):
+            async with clients.thumbnail_slots:
                 await client.ensure_authenticated()
                 image = await client.api_request_raw(
                     f"cameras/{camera.id}/recording-snapshot",
