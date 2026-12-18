@@ -1,0 +1,5 @@
+{% from "partials/icons.html" import mark %}
+<a class="brand" href="{{ brand_url }}" aria-label="Chronoclip {{ 'sign in' if brand_url == '/login' else 'home' }}">
+  {{ mark(28) }}
+  <span>Chronoclip</span>
+</a>

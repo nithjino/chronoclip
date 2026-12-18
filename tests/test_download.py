@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from aiohttp import ClientSession, ClientTimeout, web
 
-import timelapse.download as download_module
-from timelapse import ProtectRateLimitError, TimelapseError
-from timelapse.config import Config
-from timelapse.download import DownloadProgress, default_output_path, download_timelapse
-from timelapse.protect import CameraInfo, parse_connection
+import chronoclip.download as download_module
+from chronoclip import ChronoclipError, ProtectRateLimitError
+from chronoclip.config import Config
+from chronoclip.download import DownloadProgress, default_output_path, download_timelapse
+from chronoclip.protect import CameraInfo, parse_connection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -301,7 +301,7 @@ def test_download_fails_when_protect_stops_sending(monkeypatch: pytest.MonkeyPat
         finally:
             await runner.cleanup()
 
-    with pytest.raises(TimelapseError, match="stopped sending the export"):
+    with pytest.raises(ChronoclipError, match="stopped sending the export"):
         asyncio.run(exercise())
     assert list(tmp_path.iterdir()) == []
 
@@ -319,7 +319,7 @@ def test_download_rejects_known_size_before_streaming_when_storage_is_insufficie
         lambda _path: SimpleNamespace(total=1000, used=900, free=100),
     )
 
-    with pytest.raises(TimelapseError, match=r"not enough free storage.*50 bytes is available.*50 bytes safety"):
+    with pytest.raises(ChronoclipError, match=r"not enough free storage.*50 bytes is available.*50 bytes safety"):
         asyncio.run(
             download_timelapse(
                 _config(),
@@ -345,7 +345,7 @@ def test_download_cleans_up_when_the_disk_fills_mid_stream(tmp_path: Path) -> No
     response = _FakeResponse(_FullDiskContent([]), {})
     client = cast("ProtectApiClient", _FakeClient(response))
 
-    with pytest.raises(TimelapseError, match="No space left"):
+    with pytest.raises(ChronoclipError, match="No space left"):
         asyncio.run(
             download_timelapse(
                 _config(),
@@ -366,7 +366,7 @@ def test_download_preserves_an_existing_output(tmp_path: Path) -> None:
     response = _FakeResponse(_FakeContent([b"\x00\x00\x00\x18ftypisomnew data"]), {})
     client = cast("ProtectApiClient", _FakeClient(response))
 
-    with pytest.raises(TimelapseError, match="refusing to overwrite"):
+    with pytest.raises(ChronoclipError, match="refusing to overwrite"):
         asyncio.run(
             download_timelapse(
                 _config(),
@@ -385,9 +385,9 @@ def test_download_preserves_an_existing_output(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("chunks", "headers", "status", "error", "message"),
     [
-        ([], {}, 200, TimelapseError, "empty response"),
-        ([b"not an mp4"], {}, 200, TimelapseError, "valid MP4 file signature"),
-        ([b"\x00\x00\x00\x18ftypisom"], {"Content-Type": "text/html"}, 200, TimelapseError, "unexpected content type"),
+        ([], {}, 200, ChronoclipError, "empty response"),
+        ([b"not an mp4"], {}, 200, ChronoclipError, "valid MP4 file signature"),
+        ([b"\x00\x00\x00\x18ftypisom"], {"Content-Type": "text/html"}, 200, ChronoclipError, "unexpected content type"),
         ([], {}, 429, ProtectRateLimitError, "bounded retries"),
     ],
 )
@@ -396,7 +396,7 @@ def test_download_rejects_unusable_export_responses(
     chunks: list[bytes],
     headers: dict[str, str],
     status: int,
-    error: type[TimelapseError],
+    error: type[ChronoclipError],
     message: str,
 ) -> None:
     output = tmp_path / "invalid.mp4"
@@ -436,7 +436,7 @@ def test_partial_file_cleanup_failure_does_not_replace_export_error(
 
     monkeypatch.setattr(download_module.Path, "unlink", fail_part_unlink)
 
-    with pytest.raises(TimelapseError, match="valid MP4 file signature"):
+    with pytest.raises(ChronoclipError, match="valid MP4 file signature"):
         asyncio.run(
             download_timelapse(
                 _config(),

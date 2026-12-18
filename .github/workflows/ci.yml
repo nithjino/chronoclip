@@ -75,7 +75,7 @@ jobs:
         run: uv run pytest -q
 
       - name: Check browser JavaScript
-        run: node --check timelapse/static/app.js
+        run: node --check chronoclip/static/app.js
 
       - name: Check launch script
         run: bash -n start-web.sh

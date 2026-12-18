@@ -11,11 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from timelapse import ProtectRateLimitError, TimelapseError
+from chronoclip import ChronoclipError, ProtectRateLimitError
 
 if TYPE_CHECKING:
-    from timelapse.config import Config
-    from timelapse.protect import CameraInfo
+    from chronoclip.config import Config
+    from chronoclip.protect import CameraInfo
 
 DEFAULT_MAX_ACTIVE_EXPORTS = 2
 RATE_LIMIT_FALLBACK_SECONDS = 60.0
@@ -26,7 +26,7 @@ ClaimCallback = Callable[[tuple["CoordinatorJob", ...]], Awaitable[None]]
 TransitionCallback = Callable[["CoordinatorJob"], Awaitable[None]]
 
 
-class OutputCollisionError(TimelapseError, ValueError):
+class OutputCollisionError(ChronoclipError, ValueError):
     """An existing artifact or in-flight Export Job owns the requested path."""
 
 
@@ -130,7 +130,7 @@ class ExportJobCoordinator:
         """
         if self._closing:
             message = "export coordinator is shutting down"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
         loop = asyncio.get_running_loop()
         jobs: list[CoordinatorJob] = []
         try:

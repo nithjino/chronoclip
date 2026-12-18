@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 
-from timelapse import TimelapseError
-from timelapse.automation_registry import AutomationCamera, AutomationRegistry
-from timelapse.config import ConnectionSettings
-from timelapse.jobs import ExportJobCoordinator, ExportJobSpec
-from timelapse.protect import CameraInfo
-from timelapse.schedule import BATCH_MAX_ATTEMPTS, DailyAutomationEngine, ResolvedAutomation, daily_output_path
+from chronoclip import ChronoclipError
+from chronoclip.automation_registry import AutomationCamera, AutomationRegistry
+from chronoclip.config import ConnectionSettings
+from chronoclip.jobs import ExportJobCoordinator, ExportJobSpec
+from chronoclip.protect import CameraInfo
+from chronoclip.schedule import BATCH_MAX_ATTEMPTS, DailyAutomationEngine, ResolvedAutomation, daily_output_path
 
 
 def _valid_mp4() -> bytes:
@@ -104,7 +104,7 @@ def test_unreachable_console_is_retried_like_a_failed_export(tmp_path) -> None:
             nonlocal lookups
             lookups += 1
             if lookups == 1:
-                raise TimelapseError("console is rebooting")
+                raise ChronoclipError("console is rebooting")
             return ResolvedAutomation(_connection(), (camera,))
 
         async def export(_config, _camera, path) -> None:

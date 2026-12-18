@@ -8,7 +8,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
-COPY timelapse ./timelapse
+COPY chronoclip ./chronoclip
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.13-slim@sha256:6771159cd4fa5d9bba1258caf0b82e6b73458c694d178ad97c5e925c2d0e1a91
@@ -26,8 +26,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends tzdata \
     && rm -rf /var/lib/apt/lists/* \
-    && if ! getent group "${TIMELAPSE_GID}" >/dev/null; then groupadd --gid "${TIMELAPSE_GID}" timelapse; fi \
-    && useradd --create-home --uid "${TIMELAPSE_UID}" --gid "${TIMELAPSE_GID}" timelapse \
+    && if ! getent group "${TIMELAPSE_GID}" >/dev/null; then groupadd --gid "${TIMELAPSE_GID}" chronoclip; fi \
+    && useradd --create-home --uid "${TIMELAPSE_UID}" --gid "${TIMELAPSE_GID}" chronoclip \
     && mkdir -p /data/exports \
     && chown -R "${TIMELAPSE_UID}:${TIMELAPSE_GID}" /data
 
@@ -35,11 +35,11 @@ COPY --from=builder /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH"
 
-USER timelapse
+USER chronoclip
 WORKDIR /app
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
 
-CMD ["timelapse-web"]
+CMD ["chronoclip"]

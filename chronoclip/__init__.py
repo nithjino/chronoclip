@@ -9,20 +9,20 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 try:
-    __version__ = version("timelapse")
+    __version__ = version("chronoclip")
 except PackageNotFoundError:
     __version__ = "0+unknown"
 
 
-class TimelapseError(RuntimeError):
+class ChronoclipError(RuntimeError):
     """Raised when a timelapse export cannot be completed."""
 
 
-class OperationTimeoutError(TimelapseError):
+class OperationTimeoutError(ChronoclipError):
     """Raised when a complete Protect operation exceeds its deadline."""
 
 
-class ProtectRateLimitError(TimelapseError):
+class ProtectRateLimitError(ChronoclipError):
     """Raised after bounded retries cannot clear a Protect HTTP 429 response."""
 
     def __init__(self, message: str, *, retry_not_before: datetime | None = None) -> None:

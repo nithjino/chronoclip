@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from timelapse import ProtectRateLimitError
-from timelapse.jobs import ExportJobCoordinator, ExportJobSpec, OutputCollisionError
+from chronoclip import ProtectRateLimitError
+from chronoclip.jobs import ExportJobCoordinator, ExportJobSpec, OutputCollisionError
 
 
 def test_batch_larger_than_capacity_runs_within_the_active_limit(tmp_path) -> None:

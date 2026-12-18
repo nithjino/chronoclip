@@ -11,18 +11,18 @@ from typing import TYPE_CHECKING
 from aiohttp import ClientTimeout
 from uiprotect.exceptions import UnifiProtectError
 
-from timelapse import OperationTimeoutError, TimelapseError
-from timelapse.download import download_timelapse
-from timelapse.protect import load_cameras, parse_connection
+from chronoclip import ChronoclipError, OperationTimeoutError
+from chronoclip.download import download_timelapse
+from chronoclip.protect import load_cameras, parse_connection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from datetime import datetime
     from pathlib import Path
 
-    from timelapse.config import Config, ConnectionSettings
-    from timelapse.download import ProgressCallback
-    from timelapse.protect import CameraInfo, ProtectClients
+    from chronoclip.config import Config, ConnectionSettings
+    from chronoclip.download import ProgressCallback
+    from chronoclip.protect import CameraInfo, ProtectClients
 
 _LOGGER = logging.getLogger(__name__)
 THUMBNAIL_TIMEOUT = ClientTimeout(total=30)
@@ -58,7 +58,7 @@ async def list_available_cameras(clients: ProtectClients, config: ConnectionSett
             return await load_cameras(client)
     except UnifiProtectError as exc:
         message = f"Could not load cameras from UniFi Protect: {exc}"
-        raise TimelapseError(message) from exc
+        raise ChronoclipError(message) from exc
 
 
 async def fetch_camera_thumbnail(
@@ -107,7 +107,7 @@ async def fetch_camera_thumbnail(
             "the Integration API token to have access to this camera. Update the permissions or token, "
             "then change the date or time to retry."
         )
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
 
 
 async def export_timelapse(

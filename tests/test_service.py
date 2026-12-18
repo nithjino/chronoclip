@@ -8,9 +8,9 @@ from typing import cast
 import pytest
 from uiprotect.exceptions import NotAuthorized
 
-from timelapse import OperationTimeoutError, TimelapseError, service
-from timelapse.config import Config
-from timelapse.protect import CameraInfo, ProtectClients
+from chronoclip import ChronoclipError, OperationTimeoutError, service
+from chronoclip.config import Config
+from chronoclip.protect import CameraInfo, ProtectClients
 
 
 class _FakeClient:
@@ -98,7 +98,7 @@ def test_thumbnail_permission_error_is_actionable() -> None:
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     clients = _clients(client)
 
-    with pytest.raises(TimelapseError, match="readmedia/livestream"):
+    with pytest.raises(ChronoclipError, match="readmedia/livestream"):
         asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, config.start))
 
 

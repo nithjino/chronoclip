@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from timelapse import TimelapseError
-from timelapse.config import SPEED_TO_FPS
+from chronoclip import ChronoclipError
+from chronoclip.config import SPEED_TO_FPS
 
 REGISTRY_VERSION = 3
 READABLE_REGISTRY_VERSIONS = frozenset({2, REGISTRY_VERSION})
@@ -30,7 +30,7 @@ AUTOMATION_STATUSES = frozenset({"active", "paused", "stopped", "removing"})
 AutomationStatus = Literal["active", "paused", "stopped", "removing"]
 
 
-class RegistryError(TimelapseError, ValueError):
+class RegistryError(ChronoclipError, ValueError):
     """Raised when durable automation state is invalid or unavailable."""
 
 
