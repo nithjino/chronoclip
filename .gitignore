@@ -11,3 +11,4 @@ build/
 dist/
 data/
 CODE_REVIEW*.md
+docker-compose.override.yaml
