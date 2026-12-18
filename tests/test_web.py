@@ -18,13 +18,13 @@ import pytest
 from fastapi.testclient import TestClient
 from uiprotect.exceptions import NvrError
 
-from timelapse import OperationTimeoutError, TimelapseError, __version__, protect, service
-from timelapse.automation_registry import AutomationCamera
-from timelapse.download import DownloadProgress
-from timelapse.protect import CameraInfo, ProtectClients
-from timelapse.service import CameraThumbnail
-from timelapse.web import APP_CSS_VERSION, create_app, main
-from timelapse.web_state import ExportJob, JobStatus, WebCapacityError, WebSettings, WebState
+from chronoclip import ChronoclipError, OperationTimeoutError, __version__, protect, service
+from chronoclip.automation_registry import AutomationCamera
+from chronoclip.download import DownloadProgress
+from chronoclip.protect import CameraInfo, ProtectClients
+from chronoclip.service import CameraThumbnail
+from chronoclip.web import APP_CSS_VERSION, create_app, main
+from chronoclip.web_state import ExportJob, JobStatus, WebCapacityError, WebSettings, WebState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     import uvicorn
     from fastapi import FastAPI
 
-    from timelapse.config import Config, ConnectionSettings
+    from chronoclip.config import Config, ConnectionSettings
 
 
 def _settings(tmp_path: Path, *, web_password: str | None = None, configured: bool = True) -> WebSettings:
@@ -302,7 +302,7 @@ def test_camera_export_thumbnail_and_download_flow(tmp_path: Path) -> None:
     assert "Ready" in jobs_html
     assert "Older exports" not in jobs_html
     assert preview.content == b"jpeg-data"
-    assert preview.headers["x-timelapse-thumbnail-source"] == "exact"
+    assert preview.headers["x-chronoclip-thumbnail-source"] == "exact"
     assert download.status_code == 200
     assert download.content == b"video"
     assert f'data-video-url="/exports/{job.id}/play"' in jobs_html
@@ -465,13 +465,13 @@ def test_invalid_export_returns_actionable_message(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("error", "status_code"),
     [
-        (TimelapseError("Protect unavailable"), 502),
+        (ChronoclipError("Protect unavailable"), 502),
         (OperationTimeoutError("Protect timed out"), 504),
     ],
 )
 def test_camera_service_failures_return_non_success_status(
     tmp_path: Path,
-    error: TimelapseError,
+    error: ChronoclipError,
     status_code: int,
 ) -> None:
     async def failed_cameras(_config: Config | ConnectionSettings) -> list[CameraInfo]:
@@ -610,7 +610,7 @@ def test_server_status_reports_host_storage_and_low_capacity(
 ) -> None:
     app, _state = _app(tmp_path)
     monkeypatch.setattr(
-        "timelapse.web.shutil.disk_usage",
+        "chronoclip.web.shutil.disk_usage",
         lambda _path: SimpleNamespace(total=1000, used=1000 - free_bytes, free=free_bytes),
     )
 
@@ -740,13 +740,13 @@ def test_web_server_bounds_graceful_shutdown(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("TIMELAPSE_WEB_HOST", "127.0.0.1")
     monkeypatch.setenv("TIMELAPSE_WEB_PORT", "8765")
     monkeypatch.delenv("TIMELAPSE_WEB_PASSWORD", raising=False)
-    monkeypatch.setattr("timelapse.web._ShutdownAwareServer.run", run_server)
+    monkeypatch.setattr("chronoclip.web._ShutdownAwareServer.run", run_server)
 
     main()
 
     assert len(launched) == 1
     config = launched[0].config
-    assert config.app == "timelapse.web:app"
+    assert config.app == "chronoclip.web:app"
     assert config.host == "127.0.0.1"
     assert config.port == 8765
     assert config.timeout_graceful_shutdown == 1

@@ -5,12 +5,12 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from timelapse.automation_registry import (
+from chronoclip.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
     RegistryError,
 )
-from timelapse.download import validate_mp4
+from chronoclip.download import validate_mp4
 
 
 def test_registry_round_trip_normalizes_names(tmp_path) -> None:

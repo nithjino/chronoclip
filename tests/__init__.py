@@ -1,1 +1,1 @@
-"""Tests for TimeLapse."""
+"""Tests for Chronoclip."""

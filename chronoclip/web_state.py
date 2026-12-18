@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from timelapse import TimelapseError
-from timelapse.automation_registry import (
+from chronoclip import ChronoclipError
+from chronoclip.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
     DailyAutomation,
 )
-from timelapse.config import (
+from chronoclip.config import (
     DEFAULT_MAX_DOWNLOAD_MIB,
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
     SPEED_TO_FPS,
@@ -30,11 +30,11 @@ from timelapse.config import (
     ConnectionSettings,
     is_truthy,
 )
-from timelapse.download import MEBIBYTE, DownloadProgress, default_output_path, format_bytes
-from timelapse.jobs import DEFAULT_MAX_ACTIVE_EXPORTS, CoordinatorJob, ExportJobCoordinator, ExportJobSpec
-from timelapse.protect import CameraInfo, ProtectClients
-from timelapse.schedule import DailyAutomationEngine, ResolvedAutomation, seconds_until_next_local_day
-from timelapse.service import CameraThumbnail, export_timelapse, fetch_camera_thumbnail, list_available_cameras
+from chronoclip.download import MEBIBYTE, DownloadProgress, default_output_path, format_bytes
+from chronoclip.jobs import DEFAULT_MAX_ACTIVE_EXPORTS, CoordinatorJob, ExportJobCoordinator, ExportJobSpec
+from chronoclip.protect import CameraInfo, ProtectClients
+from chronoclip.schedule import DailyAutomationEngine, ResolvedAutomation, seconds_until_next_local_day
+from chronoclip.service import CameraThumbnail, export_timelapse, fetch_camera_thumbnail, list_available_cameras
 
 JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 TERMINAL_JOB_STATUSES: frozenset[JobStatus] = frozenset({"completed", "failed", "cancelled"})
@@ -525,7 +525,7 @@ class WebState:
     async def editable_cameras(self, automation: DailyAutomation) -> list[AutomationCamera]:
         """List the automation's cameras, kept even when Protect no longer lists them, then the other cameras."""
         editable = {camera.id: camera for camera in automation.cameras}
-        with suppress(TimelapseError, ValueError):
+        with suppress(ChronoclipError, ValueError):
             for camera in await self.cameras():
                 editable.setdefault(camera.id, AutomationCamera(camera.id, camera.name))
         return list(editable.values())

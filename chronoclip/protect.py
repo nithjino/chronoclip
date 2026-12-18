@@ -16,13 +16,13 @@ from platformdirs import user_config_path
 from uiprotect import ProtectApiClient
 from uiprotect.exceptions import NvrError
 
-from timelapse import ProtectRateLimitError, TimelapseError
+from chronoclip import ChronoclipError, ProtectRateLimitError
 
 if TYPE_CHECKING:
     from aiohttp import ClientResponse
     from uiprotect.data import PublicCamera
 
-    from timelapse.config import ConnectionSettings
+    from chronoclip.config import ConnectionSettings
 
 CLIENT_CLOSE_TIMEOUT_SECONDS = 5.0
 THUMBNAIL_SLOTS = 2
@@ -34,6 +34,7 @@ RETRY_JITTER_RATIO = 0.25
 RETRY_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 HTTP_TOO_MANY_REQUESTS = 429
 _LOGGER = logging.getLogger(__name__)
+# Old name kept so saved Protect sessions survive the rename to Chronoclip.
 _SESSION_DIRECTORY = user_config_path("TimeLapse") / "protect"
 
 
@@ -140,19 +141,19 @@ def parse_connection(instance_url: str) -> ProtectConnection:
     parsed = urlparse(instance_url)
     if parsed.scheme != "https" or not parsed.hostname:
         message = "UNIFI_PROTECT_URL must be a URL like https://192.168.1.108/proxy/protect/integration/v1"
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
     if parsed.username or parsed.password:
         message = "UNIFI_PROTECT_URL must not contain embedded credentials; use UNIFI_PROTECT_TOKEN instead"
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
     if parsed.query or parsed.fragment:
         message = "UNIFI_PROTECT_URL must not contain a query string or fragment"
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
 
     try:
         port = parsed.port or 443
     except ValueError as exc:
         message = f"invalid port in UNIFI_PROTECT_URL: {exc}"
-        raise TimelapseError(message) from exc
+        raise ChronoclipError(message) from exc
     return ProtectConnection(parsed.hostname, port, _build_export_path(parsed))
 
 
@@ -236,7 +237,7 @@ def camera_id(camera: CameraInfo | PublicCamera) -> str:
     value = string_attr(camera.id)
     if not value:
         message = "selected camera is missing an id"
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
     return value
 
 
@@ -281,7 +282,7 @@ def rate_limit_error(retry_after: float | None) -> ProtectRateLimitError:
     retry_not_before = datetime.now(UTC) + timedelta(seconds=retry_after) if retry_after is not None else None
     return ProtectRateLimitError(
         "UniFi Protect returned HTTP 429 after bounded retries."
-        f"{wait} TimeLapse will reuse the saved session; do not rotate accounts or start repeated copies.",
+        f"{wait} Chronoclip will reuse the saved session; do not rotate accounts or start repeated copies.",
         retry_not_before=retry_not_before,
     )
 

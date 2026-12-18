@@ -1,6 +1,6 @@
-# TimeLapse
+# Chronoclip
 
-TimeLapse turns recorded UniFi Protect footage into export artifacts and can repeat that work for each completed calendar day.
+Chronoclip turns recorded UniFi Protect footage into export artifacts and can repeat that work for each completed calendar day.
 
 ## Language
 

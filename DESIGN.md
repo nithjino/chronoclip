@@ -1,5 +1,5 @@
 ---
-name: TimeLapse
+name: Chronoclip
 description: Studio + Workbench. A dark editing studio for turning UniFi Protect footage into timelapse exports.
 colors:
   canvas: "#0a0a0b"
@@ -111,13 +111,13 @@ components:
     padding: "32px"
 ---
 
-# Design System: TimeLapse
+# Design System: Chronoclip
 
 ## Overview
 
 **Creative North Star: "Studio + Workbench"**
 
-TimeLapse looks like a small editing studio. Create puts the footage in the middle, like a video editor: cameras on the left, the start and end frames compared in one viewer, a timeline below and export settings on the right. Exports is a playback library. Daily Automations is a list of standing jobs beside a form to make a new one. An activity strip along the bottom keeps a running export in view on every screen.
+Chronoclip looks like a small editing studio. Create puts the footage in the middle, like a video editor: cameras on the left, the start and end frames compared in one viewer, a timeline below and export settings on the right. Exports is a playback library. Daily Automations is a list of standing jobs beside a form to make a new one. An activity strip along the bottom keeps a running export in view on every screen.
 
 The surface is near-black and mostly flat. Signal Orange marks what the user is acting on: the current view, the selected cameras and speed, the timeline handles, progress and the primary action. Green, caution amber and coral appear only as status words with an icon. Interface text is Geist; timecodes, transfer figures and the estimated length use IBM Plex Mono, so they read like an editor's counters.
 

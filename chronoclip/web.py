@@ -1,4 +1,4 @@
-"""FastAPI web interface for centrally hosted TimeLapse exports."""
+"""FastAPI web interface for centrally hosted Chronoclip exports."""
 
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from timelapse import OperationTimeoutError, TimelapseError, __version__
-from timelapse.config import SPEED_TO_FPS
-from timelapse.download import MEBIBYTE, format_bytes
-from timelapse.web_state import ExportJob, WebCapacityError, WebSettings, WebState
+from chronoclip import ChronoclipError, OperationTimeoutError, __version__
+from chronoclip.config import SPEED_TO_FPS
+from chronoclip.download import MEBIBYTE, format_bytes
+from chronoclip.web_state import ExportJob, WebCapacityError, WebSettings, WebState
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
     from starlette.datastructures import ImmutableMultiDict
 
-    from timelapse.automation_registry import DailyAutomation
+    from chronoclip.automation_registry import DailyAutomation
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = PACKAGE_DIR / "templates"
@@ -415,7 +415,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             await web_state.close()
 
     application = FastAPI(
-        title="TimeLapse Web",
+        title="Chronoclip Web",
         summary="Create UniFi Protect timelapses from a local web interface.",
         docs_url=None,
         redoc_url=None,
@@ -435,7 +435,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     templates.env.filters["next_run"] = lambda schedule: _schedule_next_run(schedule, configured_settings)
     templates.env.filters["add_days"] = lambda value, days: value + timedelta(days=days)
     templates.env.filters["local_today"] = lambda automation: datetime.now(ZoneInfo(automation.timezone)).date()
-    templates.env.globals["timelapse_version"] = __version__
+    templates.env.globals["chronoclip_version"] = __version__
     templates.env.globals["app_css_version"] = APP_CSS_VERSION
     templates.env.globals["app_js_version"] = APP_JS_VERSION
 
@@ -627,7 +627,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         except OperationTimeoutError as exc:
             camera_error = str(exc)
             status_code = 504
-        except TimelapseError as exc:
+        except ChronoclipError as exc:
             camera_error = str(exc) or type(exc).__name__
             status_code = 502
         except ValueError as exc:
@@ -715,7 +715,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             return message_response(request, str(exc), kind="error", status_code=429)
         except OperationTimeoutError as exc:
             return message_response(request, str(exc), kind="error", status_code=504)
-        except TimelapseError as exc:
+        except ChronoclipError as exc:
             return message_response(request, str(exc), kind="error", status_code=502)
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=400)
@@ -732,7 +732,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             automation = await web_state.create_automation(name, camera_ids, speed)
         except OperationTimeoutError as exc:
             return message_response(request, str(exc), kind="error", status_code=504)
-        except TimelapseError as exc:
+        except ChronoclipError as exc:
             return message_response(request, str(exc), kind="error", status_code=502)
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=400)
@@ -842,14 +842,14 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             result = await web_state.thumbnail(camera_id, requested_time)
         except OperationTimeoutError as exc:
             return PlainTextResponse(str(exc), status_code=504)
-        except TimelapseError as exc:
+        except ChronoclipError as exc:
             return PlainTextResponse(str(exc), status_code=502)
         except ValueError as exc:
             return PlainTextResponse(str(exc), status_code=400)
         return Response(
             content=result.image,
             media_type="image/jpeg",
-            headers={"X-TimeLapse-Thumbnail-Source": result.source, "Cache-Control": "no-store"},
+            headers={"X-Chronoclip-Thumbnail-Source": result.source, "Cache-Control": "no-store"},
         )
 
     @application.get("/api/events")
@@ -915,7 +915,7 @@ def main() -> None:
         message = "TIMELAPSE_WEB_PASSWORD is required when the web server is accessible over the network."
         raise SystemExit(message)
     config = uvicorn.Config(
-        "timelapse.web:app",
+        "chronoclip.web:app",
         host=host,
         port=_environment_port(),
         proxy_headers=True,
