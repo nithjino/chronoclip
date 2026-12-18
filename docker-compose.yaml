@@ -1,11 +1,11 @@
 services:
-  timelapse-web:
+  chronoclip:
     build:
       context: .
       args:
         TIMELAPSE_UID: ${TIMELAPSE_UID:-1000}
         TIMELAPSE_GID: ${TIMELAPSE_GID:-1000}
-    container_name: timelapse-web
+    container_name: chronoclip
     restart: unless-stopped
     env_file:
       - .env

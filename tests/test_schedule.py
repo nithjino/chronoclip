@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
-from timelapse.config import Config
-from timelapse.protect import CameraInfo
-from timelapse.schedule import daily_output_path, latest_complete_local_day, local_day_bounds
+from chronoclip.config import Config
+from chronoclip.protect import CameraInfo
+from chronoclip.schedule import daily_output_path, latest_complete_local_day, local_day_bounds
 
 if TYPE_CHECKING:
     from pathlib import Path

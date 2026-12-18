@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING
 
 from aiohttp import ClientTimeout
 
-from timelapse import TimelapseError
-from timelapse.config import SPEED_TO_FPS, Config
-from timelapse.protect import CameraInfo, ProtectConnection, camera_id, camera_name, rate_limit_error
+from chronoclip import ChronoclipError
+from chronoclip.config import SPEED_TO_FPS, Config
+from chronoclip.protect import CameraInfo, ProtectConnection, camera_id, camera_name, rate_limit_error
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -81,7 +81,7 @@ def _ensure_storage(directory: Path, expected_bytes: int | None) -> None:
         usage = shutil.disk_usage(directory)
     except OSError as exc:
         message = f"could not measure free export storage at {directory}: {exc}"
-        raise TimelapseError(message) from exc
+        raise ChronoclipError(message) from exc
     safety_bytes = min(STORAGE_SAFETY_RESERVE_BYTES, usage.total * STORAGE_SAFETY_RESERVE_PERCENT // 100)
     available_bytes = max(usage.free - safety_bytes, 0)
     if available_bytes == 0 or (expected_bytes or 0) > available_bytes:
@@ -92,7 +92,7 @@ def _ensure_storage(directory: Path, expected_bytes: int | None) -> None:
             f"not enough free storage for {description}: {format_bytes(available_bytes)} is available after "
             f"the {format_bytes(safety_bytes)} safety buffer"
         )
-        raise TimelapseError(message)
+        raise ChronoclipError(message)
 
 
 async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-download lifecycle
@@ -135,12 +135,12 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
             detail = await _read_error_detail(response)
             reason = _sanitize_terminal_text(response.reason or "unknown error")
             message = f"timelapse export failed with HTTP {response.status}: {detail or reason}"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
 
         content_type = response.headers.get("Content-Type", "").partition(";")[0].strip().casefold()
         if content_type and content_type not in {"video/mp4", "application/mp4", "application/octet-stream"}:
             message = f"timelapse export returned unexpected content type: {content_type}"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
 
         max_bytes = config.max_download_mib * MEBIBYTE
         if max_bytes and total_bytes and total_bytes > max_bytes:
@@ -148,7 +148,7 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
                 f"server reported a {total_bytes / MEBIBYTE:.1f} MiB export, "
                 f"exceeding the {config.max_download_mib} MiB limit"
             )
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
 
         _ensure_storage(output.parent, total_bytes)
         download_started_at = monotonic()
@@ -167,7 +167,7 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
                 downloaded += len(chunk)
                 if max_bytes and downloaded > max_bytes:
                     message = f"download exceeded the {config.max_download_mib} MiB limit"
-                    raise TimelapseError(message)
+                    raise ChronoclipError(message)
                 file.write(chunk)
                 now = monotonic()
                 if now - last_progress_update >= PROGRESS_UPDATE_INTERVAL_SECONDS:
@@ -176,22 +176,22 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
 
         if downloaded == 0:
             message = "timelapse export returned an empty response"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
         if not validate_mp4(temp_output):
             message = "timelapse export did not contain a valid MP4 file signature"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
         if output.exists():  # noqa: ASYNC240 - local metadata check immediately before the atomic replace
             message = f"refusing to overwrite existing output file: {output}"
-            raise TimelapseError(message)
+            raise ChronoclipError(message)
         temp_output.replace(output)
         _LOGGER.info("Export finalized: output=%s, size=%s", output, format_bytes(downloaded))
         _emit_progress(progress_callback, downloaded, total_bytes, download_started_at, monotonic())
     except TimeoutError as exc:  # also an OSError, so it must come first
         message = f"UniFi Protect stopped sending the export for {EXPORT_READ_TIMEOUT.sock_read:.0f} seconds"
-        raise TimelapseError(message) from exc
+        raise ChronoclipError(message) from exc
     except OSError as exc:
         message = f"could not write {output}: {exc}"
-        raise TimelapseError(message) from exc
+        raise ChronoclipError(message) from exc
     finally:
         _release_response(response)
         if temp_output is not None:

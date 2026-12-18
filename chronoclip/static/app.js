@@ -48,7 +48,7 @@
       if (link.dataset.viewLink === name) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
-    document.title = `${VIEWS[name]} · TimeLapse`;
+    document.title = `${VIEWS[name]} · Chronoclip`;
     if (previous === "exports") videoPlayer?.pause();
     if (previous === "create") setExpanded(false);
     for (const selector of Array.from(staleLists)) refreshList(selector);
@@ -570,7 +570,7 @@
         { headers: { Accept: "image/jpeg" }, signal: controller.signal },
       );
       if (!response.ok) throw new Error(await response.text());
-      const entry = { url: URL.createObjectURL(await response.blob()), source: response.headers.get("X-TimeLapse-Thumbnail-Source") };
+      const entry = { url: URL.createObjectURL(await response.blob()), source: response.headers.get("X-Chronoclip-Thumbnail-Source") };
       if (frameControllers[boundary] !== controller) {
         URL.revokeObjectURL(entry.url);
         return;

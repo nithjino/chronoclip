@@ -4,7 +4,7 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-timelapse.egg-info
+chronoclip.egg-info
 .DS_Store
 *.mp4
 build/

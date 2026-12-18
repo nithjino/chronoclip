@@ -1,12 +1,12 @@
-# UniFi Protect TimeLapse
+# Chronoclip
 
 Turn recorded UniFi Protect footage into MP4 timelapses from a web page on your own network.
 
-![TimeLapse web dashboard](docs/screenshots/web-dashboard.jpg)
+![Chronoclip web dashboard](docs/screenshots/web-dashboard.jpg)
 
-Pick one or more cameras and a day or an exact time range, choose a speed, and TimeLapse asks Protect to build the video and saves it to disk. A full day at 600x becomes a 2 minute 24 second video. A Daily Automation does this every night for the day that just ended.
+Pick one or more cameras and a day or an exact time range, choose a speed, and Chronoclip asks Protect to build the video and saves it to disk. A full day at 600x becomes a 2 minute 24 second video. A Daily Automation does this every night for the day that just ended.
 
-TimeLapse runs on your LAN, keeps its state in plain files, and needs no cloud account.
+Chronoclip runs on your LAN, keeps its state in plain files, and needs no cloud account.
 
 > Independent project. Not affiliated with or endorsed by Ubiquiti Inc.
 
@@ -23,17 +23,17 @@ TimeLapse runs on your LAN, keeps its state in plain files, and needs no cloud a
 ## What you need
 
 - Docker, or Python 3.11 or newer with [uv](https://docs.astral.sh/uv/).
-- A UniFi Protect console that the TimeLapse server can reach.
+- A UniFi Protect console that the Chronoclip server can reach.
 - A Protect Integration API token.
-- A local Protect user made for TimeLapse.
+- A local Protect user made for Chronoclip.
 
 ### Protect access
 
-TimeLapse signs in to Protect two ways, because Protect splits the work between them. The Integration API token lists cameras and grabs live snapshots. The local user downloads recordings and past thumbnails.
+Chronoclip signs in to Protect two ways, because Protect splits the work between them. The Integration API token lists cameras and grabs live snapshots. The local user downloads recordings and past thumbnails.
 
 Create a local user in Protect. Do not use your owner account or a UI.com single sign-on account. Give that user access to each camera you want, plus these permissions:
 
-| Permission | TimeLapse uses it for |
+| Permission | Chronoclip uses it for |
 | --- | --- |
 | Livestream | Thumbnails from the past |
 | Playback | Recorded footage |
@@ -44,8 +44,8 @@ Create a local user in Protect. Do not use your owner account or a UI.com single
 Get the code and make a settings file:
 
 ```bash
-git clone https://github.com/nithjino/unifi-protect-timelapse.git
-cd unifi-protect-timelapse
+git clone https://github.com/nithjino/chronoclip.git
+cd chronoclip
 cp .env.example .env
 ```
 
@@ -54,12 +54,12 @@ Put your Protect details in `.env`:
 ```dotenv
 UNIFI_PROTECT_URL=https://protect.local/proxy/protect/integration/v1
 UNIFI_PROTECT_TOKEN=your-integration-api-token
-UNIFI_PROTECT_USERNAME=timelapse-user
+UNIFI_PROTECT_USERNAME=chronoclip-user
 UNIFI_PROTECT_PASSWORD=your-local-user-password
 UNIFI_PROTECT_VERIFY_SSL=true
 ```
 
-Set your time zone, a login password, and every hostname or IP address you will type into the browser to reach TimeLapse. Leave the port out of the address list:
+Set your time zone, a login password, and every hostname or IP address you will type into the browser to reach Chronoclip. Leave the port out of the address list:
 
 ```dotenv
 TZ=America/New_York
@@ -79,12 +79,12 @@ docker compose up --build -d
 
 Open `http://<server-address>:8000` and sign in.
 
-![TimeLapse web login](docs/screenshots/web-login.jpg)
+![Chronoclip web login](docs/screenshots/web-login.jpg)
 
 Videos, job history and Daily Automations are saved in `./data`. After you change `.env`, recreate the container so it picks up the change:
 
 ```bash
-docker compose up -d --force-recreate timelapse-web
+docker compose up -d --force-recreate chronoclip
 ```
 
 ### Run without Docker
@@ -97,7 +97,7 @@ Open `http://127.0.0.1:8000`. This only listens on the computer it runs on. To r
 
 ### Keep it off the internet
 
-Run TimeLapse on a trusted home network, behind a VPN, or behind an HTTPS reverse proxy. Do not open its port to the internet. Behind an HTTPS proxy, also set `TIMELAPSE_WEB_COOKIE_SECURE=true`.
+Run Chronoclip on a trusted home network, behind a VPN, or behind an HTTPS reverse proxy. Do not open its port to the internet. Behind an HTTPS proxy, also set `TIMELAPSE_WEB_COOKIE_SECURE=true`.
 
 ## Using it
 
@@ -124,7 +124,7 @@ Every setting lives in `.env`. `.env.example` lists them all with notes. These a
 
 ### When the disk fills up
 
-Once videos reach the storage quota, TimeLapse refuses new manual exports and pauses Daily Automations with a message saying why. Free some space, then select **Resume**. The automation exports the days it missed while Protect still has their footage.
+Once videos reach the storage quota, Chronoclip refuses new manual exports and pauses Daily Automations with a message saying why. Free some space, then select **Resume**. The automation exports the days it missed while Protect still has their footage.
 
 If Protect has already deleted some of those days, the automation stops at the oldest one. Choose the first day Protect still has and select **Skip to date**.
 
@@ -136,11 +136,25 @@ Retention deletes every MP4 in the export folder older than the limit, manual ex
 
 **A preview shows a live snapshot instead of the past frame.** The local user could not fetch the past thumbnail. Check its camera access and Livestream permission.
 
-**Protect returns HTTP 429.** Protect is limiting sign-ins. TimeLapse waits and tries again on its own. Run only one copy of TimeLapse against the same console.
+**Protect returns HTTP 429.** Protect is limiting sign-ins. Chronoclip waits and tries again on its own. Run only one copy of Chronoclip against the same console.
 
 **The certificate check fails.** Give the console a valid certificate if you can. For a console you trust that uses a self-signed certificate, set `UNIFI_PROTECT_VERIFY_SSL=false`.
 
 ## Upgrading
+
+### To version 5
+
+TimeLapse is now called Chronoclip. The `timelapse-web` command is now `chronoclip`, and the Docker Compose service and container are now `chronoclip`.
+
+If you run it with Docker, stop the old container before you start the new one. Otherwise both try to use port 8000:
+
+```bash
+docker compose down
+git pull
+docker compose up --build -d
+```
+
+Your settings, videos and Daily Automations carry over. Settings keep their `TIMELAPSE_` names, so your `.env` file needs no changes.
 
 ### To version 4
 

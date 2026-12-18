@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#0a0a0b">
     <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
     <meta name="description" content="Create and schedule UniFi Protect timelapse exports from your browser.">
-    <title>Create · TimeLapse</title>
+    <title>Create · Chronoclip</title>
     <link rel="icon" href="{{ url_for('static', path='/favicon.svg') }}" type="image/svg+xml">
     <link rel="icon" href="{{ url_for('static', path='/favicon.ico') }}" sizes="32x32">
     <link rel="stylesheet" href="{{ url_for('static', path='/app.css') }}?v={{ app_css_version }}">
@@ -81,7 +81,7 @@
       <div class="server-info-content" hx-get="/partials/status" hx-trigger="load, every 30s" hx-swap="innerHTML">
         <p class="server-info-row">Loading server information…</p>
       </div>
-      <p class="disclaimer">{{ icon('lock-keyhole') }} TimeLapse runs locally. Protect credentials stay on this server. Independent project, not affiliated with or endorsed by Ubiquiti.</p>
+      <p class="disclaimer">{{ icon('lock-keyhole') }} Chronoclip runs locally. Protect credentials stay on this server. Independent project, not affiliated with or endorsed by Ubiquiti.</p>
     </dialog>
 
     <dialog class="dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">

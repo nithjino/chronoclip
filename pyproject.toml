@@ -3,9 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "timelapse"
-version = "4.0.0"
-description = "Web UniFi Protect timelapse exporter"
+name = "chronoclip"
+version = "5.0.0"
+description = "Turn UniFi Protect recordings into MP4 timelapses from a self-hosted web page"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.116.1",
@@ -19,13 +19,13 @@ dependencies = [
 ]
 
 [project.scripts]
-timelapse-web = "timelapse.web:main"
+chronoclip = "chronoclip.web:main"
 
 [tool.setuptools.packages.find]
-include = ["timelapse*"]
+include = ["chronoclip*"]
 
 [tool.setuptools.package-data]
-timelapse = ["static/*", "templates/**/*.html"]
+chronoclip = ["static/*", "templates/**/*.html"]
 
 [dependency-groups]
 dev = [
@@ -76,7 +76,7 @@ line-ending = "auto"
 docstring-code-line-length = "dynamic"
 
 [tool.pyright]
-include = ["timelapse", "tests"]
+include = ["chronoclip", "tests"]
 typeCheckingMode = "standard"
 pythonVersion = "3.11"
 venv = ".venv"
@@ -92,4 +92,4 @@ filterwarnings = ["error::starlette.exceptions.StarletteDeprecationWarning"]
 "tests/test_automation_registry.py" = ["ANN001", "FBT001"]
 "tests/test_daily_automation_engine.py" = ["ANN001", "ANN202", "EM", "PT018", "S106", "TRY003"]
 "tests/test_jobs.py" = ["ANN001", "EM101"]
-"timelapse/automation_registry.py" = ["D105", "D107", "EM", "PLR0912", "PLR0915", "TRY003", "TRY004", "TRY301"]
+"chronoclip/automation_registry.py" = ["D105", "D107", "EM", "PLR0912", "PLR0915", "TRY003", "TRY004", "TRY301"]
