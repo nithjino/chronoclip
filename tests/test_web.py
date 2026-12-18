@@ -980,8 +980,11 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
         assert automation.id not in state.automations
 
 
-def test_paused_web_automation_can_skip_missing_days_in_one_step(tmp_path: Path) -> None:
+def test_paused_web_automation_can_skip_missing_days_in_one_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app, state = _app(tmp_path)
+    monkeypatch.setattr(state, "_run_automation", AsyncMock())
     state.settings.data_dir.mkdir(parents=True)
     state.settings.output_dir.mkdir(parents=True)
     state._automation_registry.load()
