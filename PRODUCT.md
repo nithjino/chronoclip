@@ -8,21 +8,21 @@ web
 
 ## Users
 
-Any UniFi Protect owner who self-hosts TimeLapse from GitHub: someone comfortable with `.env` files and Docker, who may run several cameras and arrives with no context beyond the README. Design for that stranger first. The author's own setup (one camera, one Daily Automation at 600x, Docker web) is one real case among theirs, not the target.
+Any UniFi Protect owner who self-hosts Chronoclip from GitHub: someone comfortable with `.env` files and Docker, who may run several cameras and arrives with no context beyond the README. Design for that stranger first. The author's own setup (one camera, one Daily Automation at 600x, Docker web) is one real case among theirs, not the target.
 
 The dashboard is used mostly in desktop sessions: choosing cameras, setting a time range, checking start and end thumbnails, watching export progress, and managing Daily Automations. Phones are supported but secondary.
 
 ## Product Purpose
 
-TimeLapse turns recorded UniFi Protect footage into MP4 timelapses from a local web dashboard. It covers exact ranges, full local calendar days, and Daily Automations that export every completed day. Success means the export finishes, the file is valid, and nothing is silently lost: downloads stream to a `.part` file, existing files are never overwritten, and an interrupted day is simply run again.
+Chronoclip turns recorded UniFi Protect footage into MP4 timelapses from a local web dashboard. It covers exact ranges, full local calendar days, and Daily Automations that export every completed day. Success means the export finishes, the file is valid, and nothing is silently lost: downloads stream to a `.part` file, existing files are never overwritten, and an interrupted day is simply run again.
 
 ## Positioning
 
-A small, local, self-hosted exporter built on Protect's own export and thumbnail endpoints. It runs on the owner's LAN, keeps state on the filesystem, and needs no cloud account. Throughput is limited by Protect, not by TimeLapse.
+A small, local, self-hosted exporter built on Protect's own export and thumbnail endpoints. It runs on the owner's LAN, keeps state on the filesystem, and needs no cloud account. Throughput is limited by Protect, not by Chronoclip.
 
 ## Operating Context
 
-- Runs as the `timelapse-web` Docker container or `./start-web.sh`, reached at a LAN address, behind a VPN, or behind an HTTPS reverse proxy. Never exposed directly to the internet.
+- Runs as the `chronoclip` Docker container or `./start-web.sh`, reached at a LAN address, behind a VPN, or behind an HTTPS reverse proxy. Never exposed directly to the internet.
 - Optional web login (`TIMELAPSE_WEB_USERNAME` / `TIMELAPSE_WEB_PASSWORD`) with week-long sessions.
 - Needs a Protect Integration API token (camera list, live snapshot fallback) and a dedicated local Protect user (exports, historical thumbnails).
 - Exports, job history, and Daily Automations live in `./data`. A storage quota pauses automations; optional retention deletes old MP4s.
@@ -38,7 +38,7 @@ A small, local, self-hosted exporter built on Protect's own export and thumbnail
 ## Brand Commitments
 
 - Independent project, not affiliated with or endorsed by Ubiquiti. Never borrow UniFi or Ubiquiti branding, logos or visual identity, and keep the disclaimer.
-- The current name "TimeLapse", the "UniFi Protect exporter" tagline and the corner-bracket mark are in use but are not fixed.
+- The name "Chronoclip" is chosen. The "UniFi Protect exporter" tagline and the corner-bracket mark are in use but are not fixed.
 
 ## Evidence on Hand
 

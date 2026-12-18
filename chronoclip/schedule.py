@@ -11,18 +11,18 @@ from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from timelapse import TimelapseError
-from timelapse.automation_registry import (
+from chronoclip import ChronoclipError
+from chronoclip.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
     DailyAutomation,
     RegistryError,
     canonical_output_directory,
 )
-from timelapse.config import Config, ConnectionSettings
-from timelapse.download import default_output_path, validate_mp4
-from timelapse.jobs import CoordinatorJob, ExportJobCoordinator, ExportJobSpec, OutputCollisionError
-from timelapse.protect import CameraInfo
+from chronoclip.config import Config, ConnectionSettings
+from chronoclip.download import default_output_path, validate_mp4
+from chronoclip.jobs import CoordinatorJob, ExportJobCoordinator, ExportJobSpec, OutputCollisionError
+from chronoclip.protect import CameraInfo
 
 BATCH_MAX_ATTEMPTS = 5
 BATCH_BACKOFF_SECONDS = (60.0, 120.0, 240.0, 480.0)
@@ -124,7 +124,7 @@ class DailyAutomationEngine:
                 jobs = await self._submit_day(automation, day)
             except RegistryError:
                 raise
-            except TimelapseError as exc:
+            except ChronoclipError as exc:
                 error = f"Could not reach UniFi Protect: {exc}"
             else:
                 if jobs is None:
@@ -218,7 +218,7 @@ class DailyAutomationEngine:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            if isinstance(exc, TimelapseError) and not isinstance(exc, RegistryError):
+            if isinstance(exc, ChronoclipError) and not isinstance(exc, RegistryError):
                 raise  # Protect is unreachable or busy: the caller retries it like a failed export
             self.registry.pause(
                 automation.id,

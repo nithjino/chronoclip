@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from uiprotect import ProtectApiClient
 
-import timelapse.protect as protect_module
-from timelapse import TimelapseError
-from timelapse.config import Config, ConnectionSettings
-from timelapse.protect import (
+import chronoclip.protect as protect_module
+from chronoclip import ChronoclipError
+from chronoclip.config import Config, ConnectionSettings
+from chronoclip.protect import (
     CameraInfo,
     ProtectClients,
     create_client,
@@ -54,7 +54,7 @@ class _Response:
     ],
 )
 def test_parse_connection_rejects_unsafe_urls(url: str) -> None:
-    with pytest.raises(TimelapseError):
+    with pytest.raises(ChronoclipError):
         parse_connection(url)
 
 

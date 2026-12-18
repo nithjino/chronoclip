@@ -1,4 +1,4 @@
-# TimeLapse UI redesign — Studio + Workbench
+# Chronoclip UI redesign — Studio + Workbench
 
 **Design selected and implemented.** See the notes at the end for choices made outside the screenshots.
 
@@ -29,7 +29,7 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 
 ## 1. Establish the shared layout and navigation
 
-**Files** — `timelapse/templates/index.html`, `templates/partials/` under `timelapse/`, `timelapse/static/app.css`, `timelapse/static/app.js`, `timelapse/web.py`.
+**Files** — `chronoclip/templates/index.html`, `templates/partials/` under `chronoclip/`, `chronoclip/static/app.css`, `chronoclip/static/app.js`, `chronoclip/web.py`.
 
 - [x] Extract Create, Exports and Daily Automations into separate Jinja partials. Start by moving the existing controls into these views. Use `/#create`, `/#exports` and `/#automations` with normal links, browser history, a default of Create and an accessible current-view indicator.
 - [x] Keep one page shell, one event stream, notifications, server details, connection and disk warnings, account controls and logout. Preserve drafts when switching views. Pause playback when leaving Exports. Avoid polling hidden lists.
@@ -42,7 +42,7 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 
 ## 2. Make active exports visible everywhere
 
-**Files** — `timelapse/web.py`, `timelapse/web_state.py`, `partials/jobs.html`, `partials/status.html`, `app.js`.
+**Files** — `chronoclip/web.py`, `chronoclip/web_state.py`, `partials/jobs.html`, `partials/status.html`, `app.js`.
 
 - [x] Render a lightweight activity partial from queued and running Export Jobs. Update it and the Exports count together using the existing `/api/events` state signal and a polling fallback. Coalesce updates. Avoid scanning Older Exports on progress events.
 - [x] Show camera, range, speed, bytes, transfer rate and progress when known. Use indeterminate progress for unknown totals. Identify rate-limited jobs explicitly. For multiple jobs show a running job, the remaining count and a link to the full queue. Collapse when idle and announce completion or failure.
@@ -53,7 +53,7 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 
 ## 3. Build the Studio + Workbench Create view
 
-**Files** — Create partial, `partials/cameras.html`, `app.js`, `app.css`, range helpers in `timelapse/web.py`.
+**Files** — Create partial, `partials/cameras.html`, `app.js`, `app.css`, range helpers in `chronoclip/web.py`.
 
 ### Camera sidebar
 
@@ -77,7 +77,7 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 
 ## 4. Turn Exports into a playback library
 
-**Files** — Exports partial, `partials/jobs.html`, `timelapse/web.py`, `app.js`.
+**Files** — Exports partial, `partials/jobs.html`, `chronoclip/web.py`, `app.js`.
 
 - [x] Put the active queue above history on phones. On desktop, let the activity strip open the queue. Keep all running and queued jobs reachable regardless of history filters.
 - [x] Filter recent jobs by camera ID, recording date in server time and status. Include jobs overlapping the selected day. Keep newest first, distinguish Daily Automation jobs and provide clear filters, empty and no-match states.
@@ -88,7 +88,7 @@ The desktop references use a 1440 × 900 CSS viewport. Compare at the viewport s
 
 ## 5. Give Daily Automations an independent workflow
 
-**Files** — Daily Automations partial, `partials/automations.html`, `partials/automation_edit.html`, `timelapse/web.py`, `app.js`.
+**Files** — Daily Automations partial, `partials/automations.html`, `partials/automation_edit.html`, `chronoclip/web.py`, `app.js`.
 
 - [x] Separate the creation form from Create. Scope camera selection, validation and speed controls to their own form. Show expected MP4 count and approximate length per ordinary 24-hour day. Stack the list and form on phones with a direct link to the form.
 - [x] Show cameras, speed, last Processed Day, stored timezone, next run or retry, and specific errors. Use the automation's captured timezone for its next midnight. Prioritize paused items. Show Stop, Start, Resume, Edit and Remove only where valid, including a pending removal state.
