@@ -777,9 +777,34 @@
     }
   }
 
-  $("#player-delete").addEventListener("click", (event) => {
+  // A failed export thumbnail falls back to the film icon underneath it.
+  document.addEventListener("error", (event) => {
+    if (event.target.matches?.(".row-thumb img")) event.target.remove();
+  }, true);
+
+  // Styled replacement for window.confirm, used by hx-confirm and the player's delete button.
+  const confirmDialog = $("#confirm-dialog");
+  function askConfirm(message, { title = "Are you sure?", danger = false } = {}) {
+    $("#confirm-title").textContent = title;
+    $("#confirm-message").textContent = message;
+    $("#confirm-ok").textContent = danger ? "Delete" : "Continue";
+    confirmDialog.returnValue = "";
+    confirmDialog.showModal();
+    return new Promise((resolve) => {
+      confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "confirm"), { once: true });
+    });
+  }
+  document.body.addEventListener("htmx:confirm", (event) => {
+    const { question, verb, elt, issueRequest } = event.detail;
+    if (!question) return;
+    event.preventDefault();
+    const title = elt.closest("#jobs-list") ? "Delete export?" : "Are you sure?";
+    void askConfirm(question, { title, danger: verb === "delete" }).then((ok) => ok && issueRequest(true));
+  });
+
+  $("#player-delete").addEventListener("click", async (event) => {
     const { deleteUrl, file } = event.currentTarget.dataset;
-    if (!deleteUrl || !window.confirm(`Delete ${file}? This cannot be undone.`)) return;
+    if (!deleteUrl || !(await askConfirm(`Delete ${file}? This cannot be undone.`, { title: "Delete export?", danger: true }))) return;
     window.htmx.ajax("DELETE", deleteUrl, { target: "#notifications", swap: "innerHTML" });
   });
 

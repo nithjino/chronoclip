@@ -897,6 +897,16 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     async def download_export(job_id: JOB_ID) -> Response:
         return export_file(job_id, attachment=True)
 
+    @application.get("/exports/{job_id}/thumbnail")
+    async def export_thumbnail(job_id: JOB_ID) -> Response:
+        try:
+            image = await web_state.job_thumbnail(job_id)
+        except ChronoclipError as exc:
+            return PlainTextResponse(str(exc), status_code=502)
+        if image is None:
+            return PlainTextResponse("No thumbnail for this export.", status_code=404)
+        return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     @application.get("/exports/{job_id}/play")
     async def play_export(job_id: JOB_ID) -> Response:
         return export_file(job_id, attachment=False)

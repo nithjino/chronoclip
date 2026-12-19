@@ -290,19 +290,26 @@ def test_camera_export_thumbnail_and_download_flow(tmp_path: Path) -> None:
         jobs_html = _wait_for_completed_jobs(client, state)
         job = next(iter(state.jobs.values()))
         preview = client.get(f"/api/thumbnails/{job.camera.id}", params={"timestamp": start.isoformat()})
+        export_thumbnail = client.get(f"/exports/{job.id}/thumbnail")
+        thumbnail_file = tmp_path / "data" / "thumbnails" / f"{job.id}.jpg"
+        cached = thumbnail_file.read_bytes()
         download = client.get(f"/exports/{job.id}")
         playback = client.get(f"/exports/{job.id}/play", headers={"Range": "bytes=0-2"})
+        client.delete(f"/actions/jobs/{job.id}")
 
     assert camera_response.status_code == 200
     assert "Front Door" in camera_response.text
     assert created.status_code == 200
     assert "Started 2 exports" in created.text
     assert created.headers["hx-trigger"] == "stateChanged"
-    assert len(state.jobs) == 2
+    assert len(state.jobs) == 1  # one of the two was deleted above
     assert "Ready" in jobs_html
     assert "Older exports" not in jobs_html
     assert preview.content == b"jpeg-data"
     assert preview.headers["x-chronoclip-thumbnail-source"] == "exact"
+    assert export_thumbnail.content == cached == b"jpeg-data"
+    assert f'src="/exports/{job.id}/thumbnail"' in jobs_html
+    assert not thumbnail_file.exists()
     assert download.status_code == 200
     assert download.content == b"video"
     assert f'data-video-url="/exports/{job.id}/play"' in jobs_html
@@ -1569,3 +1576,35 @@ def test_progress_changes_do_not_mark_lists_changed(tmp_path: Path) -> None:
 
     assert state.version == version + 1
     assert state.list_version == list_version
+
+
+def test_export_thumbnail_remembers_a_purged_recording(tmp_path: Path) -> None:
+    calls: list[datetime] = []
+
+    async def live_only(_config: Config, _camera: CameraInfo, timestamp: datetime) -> CameraThumbnail:
+        calls.append(timestamp)
+        return CameraThumbnail(b"live-jpeg", "live")
+
+    settings = _settings(tmp_path)
+    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=live_only, exporter=_export)
+    app = create_app(settings, state=state)
+    start = datetime(2026, 7, 20, 8, tzinfo=UTC)
+
+    with _client(app) as client:
+        client.post(
+            "/actions/export",
+            data={
+                "camera_ids": ["camera-1"],
+                "range_mode": "exact",
+                "start": start.isoformat(),
+                "end": (start + timedelta(hours=1)).isoformat(),
+                "speed": "120x",
+            },
+        )
+        _wait_for_completed_jobs(client, state)
+        job_id = next(iter(state.jobs))
+        first = client.get(f"/exports/{job_id}/thumbnail")
+        second = client.get(f"/exports/{job_id}/thumbnail")
+
+    assert first.status_code == second.status_code == 404
+    assert len(calls) == 1

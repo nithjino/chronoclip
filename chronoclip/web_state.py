@@ -317,6 +317,8 @@ class WebState:
                 raise RuntimeError(message) from exc
         await self._load_jobs()
         await self.prune_exports()
+        # shortcut: thumbnails of jobs trimmed or pruned while running stay until the next start; they are ~20 KB each.
+        await asyncio.to_thread(self._delete_orphan_thumbnails)
         self._automation_registry.load()
         for automation in self._automation_registry.list():
             if automation.status == "active":
@@ -356,6 +358,37 @@ class WebState:
         camera = await self.camera(camera_id)
         config = self.settings.config(timestamp, timestamp + timedelta(seconds=1), "600x")
         return await self._thumbnail_loader(config, camera, timestamp)
+
+    async def job_thumbnail(self, job_id: str) -> bytes | None:
+        """Return the export's first-frame snapshot, fetched from Protect once and then kept on disk."""
+        job = self.jobs.get(job_id)
+        if job is None or job.status != "completed":
+            return None
+        path = self._thumbnail_path(job_id)
+        with suppress(FileNotFoundError):
+            return await asyncio.to_thread(path.read_bytes) or None
+        config = self.settings.config(job.start, job.start + timedelta(seconds=1), "600x")
+        result = await self._thumbnail_loader(config, job.camera, job.start)
+        # The live fallback shows the camera now, not this export. Protect answered, so the recording is gone:
+        # an empty file remembers that instead of asking Protect again on every list refresh.
+        image = result.image if result.source == "exact" else b""
+        await asyncio.to_thread(self._write_thumbnail, path, image)
+        return image or None
+
+    def _thumbnail_path(self, job_id: str) -> Path:
+        return self.settings.data_dir / "thumbnails" / f"{job_id}.jpg"
+
+    @staticmethod
+    def _write_thumbnail(path: Path, image: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial_path = path.with_name(f".{path.name}.part")
+        partial_path.write_bytes(image)
+        partial_path.replace(path)
+
+    def _delete_orphan_thumbnails(self) -> None:
+        for path in (self.settings.data_dir / "thumbnails").glob("*.jpg"):
+            if path.stem not in self.jobs:
+                path.unlink(missing_ok=True)
 
     async def _selected_cameras(self, camera_ids: list[str]) -> list[CameraInfo]:
         by_id = {camera.id: camera for camera in await self.cameras()}
@@ -442,6 +475,7 @@ class WebState:
                 message = "Cancel this export before deleting it."
                 raise ValueError(message)
             await asyncio.to_thread(job.output.unlink, missing_ok=True)
+            await asyncio.to_thread(self._thumbnail_path(job_id).unlink, missing_ok=True)
             del self.jobs[job_id]
             try:
                 await self._persist_jobs()

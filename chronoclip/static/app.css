@@ -500,6 +500,8 @@ body[data-view="exports"] .strip-link { display: none; }
 }
 .history-row.selected { border-color: rgb(255 118 71 / 55%); border-radius: var(--radius); background: var(--accent-soft); }
 .history-row .row-thumb, .automation-head .row-thumb { width: 72px; height: 44px; }
+.row-thumb { position: relative; overflow: hidden; }
+.row-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .row-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .row-copy strong { font-size: 15px; }
 .file-name { overflow-wrap: anywhere; font-family: var(--mono); font-size: 13px !important; }
@@ -563,6 +565,12 @@ body[data-view="exports"] .strip-link { display: none; }
   border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 64px rgb(0 0 0 / 60%);
 }
 .dialog::backdrop { background: rgb(0 0 0 / 68%); }
+.confirm-dialog { width: min(440px, calc(100vw - 32px)); }
+.confirm-dialog form { display: grid; gap: 8px; }
+.confirm-dialog #confirm-message { overflow-wrap: anywhere; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.primary-button.danger { background: var(--danger); }
+.primary-button.danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .server-info-content { display: grid; }
 .server-info-row { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--line); }

@@ -14,7 +14,7 @@
 {% for job in jobs %}
   {% set file_size = job.display_file_size %}
   <article class="history-row status-{{ job.status }}" data-play-id="{{ job.id }}">
-    <div class="row-thumb" aria-hidden="true">{{ icon('film', 20) }}</div>
+    <div class="row-thumb" aria-hidden="true">{{ icon('film', 20) }}{% if job.status == 'completed' %}<img src="/exports/{{ job.id }}/thumbnail" alt="" loading="lazy">{% endif %}</div>
     <div class="row-copy">
       <strong>{{ job.camera.name }}{% if job.daily %} <span class="badge">Daily</span>{% endif %}</strong>
       <p class="job-range muted">{{ job | job_range }} · {{ job.speed | replace('x', '×') }}</p>
@@ -47,6 +47,7 @@
           hx-swap="innerHTML"
           hx-disabled-elt="this"
         >{{ icon('rotate-ccw') }} Retry</button>
+      {% endif %}
       <button
         class="icon-button danger"
         type="button"
@@ -57,7 +58,6 @@
         aria-label="Delete {{ job.camera.name }} export"
         title="Delete"
       >{{ icon('trash', 18) }}</button>
-      {% endif %}
     </div>
   </article>
 {% endfor %}
@@ -88,6 +88,16 @@
             aria-label="Play {{ file.name }}"
             title="Play"
           >{{ icon('play', 18) }}</button>
+          <button
+            class="icon-button danger"
+            type="button"
+            hx-delete="/actions/files/{{ file.name | urlencode }}"
+            hx-confirm="Delete {{ file.name }}? This cannot be undone."
+            hx-target="#notifications"
+            hx-swap="innerHTML"
+            aria-label="Delete {{ file.name }}"
+            title="Delete"
+          >{{ icon('trash', 18) }}</button>
         </div>
       </article>
     {% endfor %}

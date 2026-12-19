@@ -84,6 +84,17 @@
       <p class="disclaimer">{{ icon('lock-keyhole') }} Chronoclip runs locally. Protect credentials stay on this server. Independent project, not affiliated with or endorsed by Ubiquiti.</p>
     </dialog>
 
+    <dialog class="dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <form method="dialog">
+        <h2 id="confirm-title">Are you sure?</h2>
+        <p class="muted" id="confirm-message"></p>
+        <div class="confirm-actions">
+          <button class="secondary-button" value="cancel" autofocus>Cancel</button>
+          <button class="primary-button compact danger" value="confirm" id="confirm-ok">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">
       <div id="automation-edit-content"></div>
     </dialog>
