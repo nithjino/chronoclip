@@ -21,7 +21,7 @@ from uiprotect.exceptions import NvrError
 from chronoclip import ChronoclipError, OperationTimeoutError, __version__, protect, service
 from chronoclip.automation_registry import AutomationCamera
 from chronoclip.download import DownloadProgress
-from chronoclip.protect import CameraInfo, ProtectClients
+from chronoclip.protect import CameraInfo, ProtectClients, RecordingSnapshotNotFound
 from chronoclip.service import CameraThumbnail
 from chronoclip.web import APP_CSS_VERSION, create_app, main
 from chronoclip.web_state import ExportJob, JobStatus, WebCapacityError, WebSettings, WebState
@@ -58,7 +58,9 @@ async def _cameras(_config: Config | ConnectionSettings) -> list[CameraInfo]:
     ]
 
 
-async def _thumbnail(_config: Config, _camera: CameraInfo, _timestamp: datetime) -> CameraThumbnail:
+async def _thumbnail(
+    _config: ConnectionSettings, _camera: CameraInfo, _timestamp: datetime, **_options: bool
+) -> CameraThumbnail:
     return CameraThumbnail(b"jpeg-data", "exact")
 
 
@@ -69,7 +71,7 @@ async def _export(
     progress_callback: object,
 ) -> None:
     assert callable(progress_callback)
-    progress_callback(DownloadProgress(5, 10, 5.0, 1.0))
+    progress_callback(DownloadProgress(5, 10, 5.0))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(b"video")  # noqa: ASYNC240 - synchronous test double
 
@@ -301,7 +303,6 @@ def test_camera_export_thumbnail_and_download_flow(tmp_path: Path) -> None:
     assert "Front Door" in camera_response.text
     assert created.status_code == 200
     assert "Started 2 exports" in created.text
-    assert created.headers["hx-trigger"] == "stateChanged"
     assert len(state.jobs) == 1  # one of the two was deleted above
     assert "Ready" in jobs_html
     assert "Older exports" not in jobs_html
@@ -411,9 +412,10 @@ def test_dashboard_range_and_preview_use_configured_timezone(tmp_path: Path) -> 
     preview_times: list[datetime] = []
 
     async def capture_thumbnail(
-        _config: Config,
+        _config: ConnectionSettings,
         _camera: CameraInfo,
         timestamp: datetime,
+        **_options: bool,
     ) -> CameraThumbnail:
         preview_times.append(timestamp)
         return CameraThumbnail(b"jpeg-data", "exact")
@@ -554,6 +556,60 @@ def test_failed_daily_export_can_be_retried(tmp_path: Path) -> None:
         assert replacement.output.read_bytes() == b"video"
 
 
+def test_deleting_failed_job_keeps_successful_retry_artifact(tmp_path: Path) -> None:
+    calls = 0
+
+    async def export(config: Config, camera: CameraInfo, output: Path, progress: object) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            message = "A transient Protect error"
+            raise ChronoclipError(message)
+        await _export(config, camera, output, progress)
+
+    async def exercise() -> None:
+        state = WebState(_settings(tmp_path), camera_loader=_cameras, exporter=export)
+        await state.start()
+        start = datetime(2026, 7, 20, 8, tzinfo=UTC)
+        (original,) = await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "120x")
+        await state_finished(state)
+        assert original.status == "failed"
+        retry = await state.retry_job(original.id)
+        await state_finished(state)
+        assert retry.output == original.output
+
+        await state.remove_job(original.id)
+
+        assert retry.output.read_bytes() == b"video"
+        await state.close()
+
+    asyncio.run(exercise())
+
+
+def test_create_and_retry_return_the_same_output_conflict(tmp_path: Path) -> None:
+    app, state = _app(tmp_path)
+    start = datetime(2026, 7, 20, 8, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+    form = {
+        "camera_ids": "camera-1",
+        "range_mode": "exact",
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "speed": "120x",
+    }
+
+    with _client(app) as client:
+        assert client.post("/actions/export", data=form).status_code == 200
+        _wait_for_completed_jobs(client, state)
+        failed = _stored_job(state, "failed01", "failed", start=start, end=end, speed="120x")
+        create = client.post("/actions/export", data=form)
+        retry = client.post(f"/actions/jobs/{failed.id}/retry")
+
+    assert create.status_code == retry.status_code == 409
+    assert "already exists or is claimed" in create.text
+    assert "already exists or is claimed" in retry.text
+
+
 @pytest.mark.parametrize("status", ["completed", "failed"])
 def test_delete_job_removes_export_file_and_activity(tmp_path: Path, status: JobStatus) -> None:
     app, state = _app(tmp_path)
@@ -687,7 +743,8 @@ def test_export_list_is_restored_after_restart(tmp_path: Path) -> None:
     assert payload["jobs"][0]["status"] == "completed"
 
 
-def test_interrupted_export_is_restored_as_cancelled(tmp_path: Path) -> None:
+@pytest.mark.parametrize("artifact_finalized", [False, True])
+def test_interrupted_export_is_restored_from_its_artifact(tmp_path: Path, *, artifact_finalized: bool) -> None:
     settings = _settings(tmp_path)
     settings.data_dir.mkdir(parents=True)
     started_at = datetime(2026, 7, 20, 8, tzinfo=UTC)
@@ -714,20 +771,25 @@ def test_interrupted_export_is_restored_as_cancelled(tmp_path: Path) -> None:
         ]
     }
     (settings.data_dir / "web-jobs.json").write_text(json.dumps(payload), encoding="utf-8")
+    if artifact_finalized:
+        settings.output_dir.mkdir()
+        (settings.output_dir / "interrupted.mp4").write_bytes(b"\0\0\0\x18ftypisom")
     state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=_export)
+    expected_status = "completed" if artifact_finalized else "cancelled"
 
     async def restore_export() -> None:
         await state.start()
         restored = state.jobs["interrupted-job"]
-        assert restored.status == "cancelled"
+        assert restored.status == expected_status
         assert restored.finished_at is not None
-        assert restored.error == "The server stopped before this export completed."
+        expected_error = None if artifact_finalized else "The server stopped before this export completed."
+        assert restored.error == expected_error
         await state.close()
 
     asyncio.run(restore_export())
 
     stored = json.loads((settings.data_dir / "web-jobs.json").read_text(encoding="utf-8"))
-    assert stored["jobs"][0]["status"] == "cancelled"
+    assert stored["jobs"][0]["status"] == expected_status
 
 
 def test_network_binding_requires_web_password(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -987,6 +1049,31 @@ def test_web_automation_can_be_stopped_resumed_and_removed(tmp_path: Path) -> No
         assert automation.id not in state.automations
 
 
+def test_resuming_a_sleeping_automation_starts_due_work_immediately(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        exported = asyncio.Event()
+
+        async def export(_config: Config, _camera: CameraInfo, output: Path, _progress: object) -> None:
+            output.write_bytes(b"\0\0\0\x18ftypisom")  # noqa: ASYNC240 - test exporter
+            exported.set()
+
+        state = WebState(_settings(tmp_path), camera_loader=_cameras, exporter=export)
+        await state.start()
+        try:
+            automation = await state.create_automation("Front Door", ["camera-1"], "600x")
+            await state.stop_automation(automation.id)
+            await asyncio.sleep(0)
+            assert not exported.is_set()
+
+            await state.resume_automation(automation.id)
+
+            await asyncio.wait_for(exported.wait(), 2)
+        finally:
+            await state.close()
+
+    asyncio.run(exercise())
+
+
 def test_paused_web_automation_can_skip_missing_days_in_one_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1147,7 +1234,9 @@ def test_paused_automation_is_visible_as_needing_attention(tmp_path: Path) -> No
     assert "<dt>Last processed day</dt><dd>None yet</dd>" in response.text
 
 
-def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact(tmp_path: Path) -> None:
+def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = _settings(tmp_path)
     exported = []
 
@@ -1158,6 +1247,14 @@ def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact
         exported.append(output)
 
     state = WebState(settings, camera_loader=_cameras, exporter=export)
+    write = state._write_job_state
+    saved_statuses: list[str] = []
+
+    def capture_write(serialized: str) -> None:
+        saved_statuses.extend(job["status"] for job in json.loads(serialized)["jobs"])
+        write(serialized)
+
+    monkeypatch.setattr(state, "_write_job_state", capture_write)
 
     async def exercise() -> None:
         await state.start()
@@ -1165,6 +1262,7 @@ def test_web_claimed_path_is_durable_before_export_and_rejects_existing_artifact
         jobs = await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "120x")
         await state_finished(state)
         assert exported == [jobs[0].output]
+        assert saved_statuses == ["queued", "completed"]
         with pytest.raises(ValueError, match="already exists"):
             await state.create_jobs(["camera-1"], start, start + timedelta(hours=1), "120x")
         assert len(exported) == 1
@@ -1195,7 +1293,7 @@ def test_daily_export_reports_progress_to_the_job_list(tmp_path: Path) -> None:
 
     async def export(_config: Config, _camera: CameraInfo, output: Path, progress: object) -> None:
         assert callable(progress)
-        progress(DownloadProgress(downloaded_bytes=6, total_bytes=12, bytes_per_second=1.0, elapsed_seconds=6.0))
+        progress(DownloadProgress(downloaded_bytes=6, total_bytes=12, bytes_per_second=1.0))
         seen.append(next(iter(state.jobs.values())).total_bytes)
         output.write_bytes(b"\0\0\0\x18ftypisom")  # noqa: ASYNC240 - test exporter
 
@@ -1229,17 +1327,18 @@ def test_older_exports_can_be_listed_played_and_deleted(tmp_path: Path) -> None:
     metadata = _write_export(state.settings, "._timelapse_old_day.mp4")
 
     with _client(app) as client:
-        listing = client.get("/partials/jobs").text
+        listing = client.get("/partials/older-exports").text
+        recent = client.get("/partials/jobs").text
         download = client.get("/files/timelapse_old_day.mp4")
         playback = client.get("/files/timelapse_old_day.mp4/play")
         hidden = client.get("/files/._timelapse_old_day.mp4")
         outside = client.get("/files/..%2Fweb-jobs.json")
         deleted = client.delete("/actions/files/timelapse_old_day.mp4")
         repeated = client.delete("/actions/files/timelapse_old_day.mp4")
-        emptied = client.get("/partials/jobs").text
+        emptied = client.get("/partials/older-exports").text
 
-    assert "Older exports" in listing
     assert "timelapse_old_day.mp4" in listing
+    assert "timelapse_old_day.mp4" not in recent
     assert "._timelapse" not in listing
     assert download.status_code == 200
     assert "attachment" in download.headers["content-disposition"]
@@ -1251,7 +1350,32 @@ def test_older_exports_can_be_listed_played_and_deleted(tmp_path: Path) -> None:
     assert not video.exists()
     assert metadata.exists()
     assert repeated.status_code == 404
-    assert "No exports yet" in emptied
+    assert "No older exports" in emptied
+
+
+def test_archive_pages_only_load_on_request_and_playback_uses_direct_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, state = _app(tmp_path)
+    for index in range(51):
+        _write_export(state.settings, f"clip-{index:02d}.mp4", age_days=index)
+    listing = AsyncMock(wraps=state.unlisted_exports)
+    monkeypatch.setattr(state, "unlisted_exports", listing)
+
+    with _client(app) as client:
+        assert client.get("/partials/jobs").status_code == 200
+        for offset in range(3):
+            response = client.get("/files/clip-00.mp4/play", headers={"Range": f"bytes={offset}-{offset}"})
+            assert response.status_code == 206
+        listing.assert_not_awaited()
+
+        first = client.get("/partials/older-exports").text
+        last = client.get("/partials/older-exports?page=2").text
+
+    assert 'data-play-id="file:clip-00.mp4"' in first
+    assert 'data-play-id="file:clip-50.mp4"' not in first
+    assert 'data-play-id="file:clip-50.mp4"' in last
+    assert "Page 2 of 2" in last
 
 
 def test_older_export_routes_require_a_web_session(tmp_path: Path) -> None:
@@ -1426,6 +1550,21 @@ def test_range_summary_uses_server_parsed_boundaries(
     assert summary == {"elapsed_seconds": elapsed, "error": error}
 
 
+def test_range_preview_and_submission_share_the_dst_limit(tmp_path: Path) -> None:
+    settings = replace(_settings(tmp_path), timezone=ZoneInfo("America/New_York"), web_max_export_hours=24)
+    app = create_app(settings, state=WebState(settings, camera_loader=_cameras, exporter=_export))
+
+    with _client(app) as client:
+        params = {"range_mode": "full-day", "day": "2026-11-01"}
+        summary = client.get("/api/range", params=params).json()
+        rejected = client.post("/actions/export", data={**params, "camera_ids": "camera-1"})
+        allowed = client.post("/actions/export", data={**params, "day": "2026-03-08", "camera_ids": "camera-1"})
+
+    assert summary["error"] in rejected.text
+    assert rejected.status_code == 429
+    assert allowed.status_code == 200
+
+
 def _stored_job(state: WebState, job_id: str, status: JobStatus, **changes: object) -> ExportJob:
     start = datetime(2026, 7, 20, 8, tzinfo=UTC)
     job = ExportJob(
@@ -1525,9 +1664,18 @@ def test_history_filters_by_camera_overlapping_day_and_status(tmp_path: Path) ->
         assert listed(client, day="2026-07-20") == {"front001", "overnight"}
         assert listed(client, day="2026-07-19") == {"overnight"}
         assert listed(client, status="completed") == {"front001"}
+        # A camera whose last export was deleted drops out of the dropdown and the filter.
+        assert listed(client, camera="camera-9") == {"front001", "overnight"}
         no_match = client.get("/partials/jobs", params={"day": "2026-01-01"}).text
+        filters = client.get("/partials/jobs", params={"camera": "camera-2"}).text
+        stale_camera = client.get("/partials/jobs", params={"camera": "camera-9"}).text
+        everything = client.get("/partials/jobs").text
 
     assert "No exports match these filters" in no_match
+    assert 'value="camera-2" selected' in filters
+    assert 'aria-label="Play Front Door export"' in everything
+    assert "selected>" not in stale_camera.split("</select>")[0]
+    assert "No exports match these filters" not in stale_camera
 
 
 def test_export_storage_reports_usage_against_quota(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1572,21 +1720,29 @@ def test_progress_changes_do_not_mark_lists_changed(tmp_path: Path) -> None:
     job = _stored_job(state, "running01", "running")
     version, list_version = state.version, state.list_version
 
-    state._report_progress(job, DownloadProgress(5, 10, 5.0, 1.0))
+    state._report_progress(job, DownloadProgress(5, 10, 5.0))
 
     assert state.version == version + 1
     assert state.list_version == list_version
 
 
-def test_export_thumbnail_remembers_a_purged_recording(tmp_path: Path) -> None:
-    calls: list[datetime] = []
+@pytest.mark.parametrize(
+    ("error", "status_code", "fetches"),
+    [(RecordingSnapshotNotFound(), 404, 1), (ChronoclipError("Livestream permission missing"), 502, 2)],
+)
+def test_export_thumbnail_only_remembers_a_confirmed_missing_recording(
+    tmp_path: Path, error: Exception, status_code: int, fetches: int
+) -> None:
+    calls: list[bool] = []
 
-    async def live_only(_config: Config, _camera: CameraInfo, timestamp: datetime) -> CameraThumbnail:
-        calls.append(timestamp)
-        return CameraThumbnail(b"live-jpeg", "live")
+    async def exact_fails(
+        _config: ConnectionSettings, _camera: CameraInfo, _timestamp: datetime, *, live_fallback: bool = True
+    ) -> CameraThumbnail:
+        calls.append(live_fallback)
+        raise error
 
     settings = _settings(tmp_path)
-    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=live_only, exporter=_export)
+    state = WebState(settings, camera_loader=_cameras, thumbnail_loader=exact_fails, exporter=_export)
     app = create_app(settings, state=state)
     start = datetime(2026, 7, 20, 8, tzinfo=UTC)
 
@@ -1606,5 +1762,35 @@ def test_export_thumbnail_remembers_a_purged_recording(tmp_path: Path) -> None:
         first = client.get(f"/exports/{job_id}/thumbnail")
         second = client.get(f"/exports/{job_id}/thumbnail")
 
-    assert first.status_code == second.status_code == 404
-    assert len(calls) == 1
+    assert first.status_code == second.status_code == status_code
+    assert calls == [False] * fetches
+
+
+def test_concurrent_requests_share_one_export_thumbnail_fetch(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        calls = 0
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def fetch(
+            _config: ConnectionSettings, _camera: CameraInfo, _timestamp: datetime, **_options: bool
+        ) -> CameraThumbnail:
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            return CameraThumbnail(b"jpeg-data", "exact")
+
+        state = WebState(_settings(tmp_path), thumbnail_loader=fetch)
+        await state.start()
+        job = _stored_job(state, "complete01", "completed")
+        first = asyncio.create_task(state.job_thumbnail(job.id))
+        await asyncio.wait_for(entered.wait(), 2)
+        second = asyncio.create_task(state.job_thumbnail(job.id))
+        await asyncio.sleep(0.02)
+        release.set()
+
+        assert await asyncio.gather(first, second) == [b"jpeg-data", b"jpeg-data"]
+        assert calls == 1
+        await state.close()
+
+    asyncio.run(exercise())

@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 DEFAULT_MAX_ACTIVE_EXPORTS = 2
 RATE_LIMIT_FALLBACK_SECONDS = 60.0
 
-CoordinatorJobStatus = Literal["pending", "queued", "running", "completed", "failed", "cancelled"]
+JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+TERMINAL_JOB_STATUSES: frozenset[JobStatus] = frozenset({"completed", "failed", "cancelled"})
 ExportOperation = Callable[[Path], Awaitable[None]]
 ClaimCallback = Callable[[tuple["CoordinatorJob", ...]], Awaitable[None]]
 TransitionCallback = Callable[["CoordinatorJob"], Awaitable[None]]
@@ -40,6 +41,7 @@ class ExportJobSpec:
     automation_id: str | None = None
     config: Config | None = None
     camera: CameraInfo | None = None
+    daily: bool = False
 
     @classmethod
     def create(
@@ -51,9 +53,11 @@ class ExportJobSpec:
         job_id: str | None = None,
         config: Config | None = None,
         camera: CameraInfo | None = None,
+        daily: bool = False,
     ) -> ExportJobSpec:
         """Build a job spec with a stable caller-supplied or generated ID."""
-        return cls(job_id or f"job_{secrets.token_urlsafe(12)}", output, operation, automation_id, config, camera)
+        job_id = job_id or f"job_{secrets.token_urlsafe(12)}"
+        return cls(job_id, output, operation, automation_id, config, camera, daily)
 
     @property
     def camera_name(self) -> str:
@@ -68,8 +72,7 @@ class CoordinatorJob:
     spec: ExportJobSpec
     output: Path
     completion: asyncio.Future[CoordinatorJob] = field(repr=False)
-    status: CoordinatorJobStatus = "pending"
-    attempt: int = 0
+    status: JobStatus = "queued"
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -84,7 +87,7 @@ class CoordinatorJob:
     @property
     def terminal(self) -> bool:
         """Return whether the job will make no further transitions."""
-        return self.status in {"completed", "failed", "cancelled"}
+        return self.status in TERMINAL_JOB_STATUSES
 
 
 class ExportJobCoordinator:
@@ -94,6 +97,7 @@ class ExportJobCoordinator:
         self,
         *,
         max_active: int = DEFAULT_MAX_ACTIVE_EXPORTS,
+        before_admission: ClaimCallback | None = None,
         on_transition: TransitionCallback | None = None,
         now: Callable[[], datetime] | None = None,
         rate_limit_fallback_seconds: float = RATE_LIMIT_FALLBACK_SECONDS,
@@ -102,7 +106,7 @@ class ExportJobCoordinator:
         if max_active <= 0:
             message = "export capacity requires at least one active slot"
             raise ValueError(message)
-        self.max_active = max_active
+        self._before_admission = before_admission
         self._on_transition = on_transition
         self._now = now or (lambda: datetime.now(UTC))
         self._rate_limit_fallback_seconds = rate_limit_fallback_seconds
@@ -117,12 +121,7 @@ class ExportJobCoordinator:
         """Return unfinished jobs in submission order; callers keep the jobs they submitted."""
         return tuple(self._jobs.values())
 
-    async def submit(
-        self,
-        specs: Iterable[ExportJobSpec],
-        *,
-        before_admission: ClaimCallback | None = None,
-    ) -> tuple[CoordinatorJob, ...]:
+    async def submit(self, specs: Iterable[ExportJobSpec]) -> tuple[CoordinatorJob, ...]:
         """Claim all paths atomically and persist final intent before any job is runnable.
 
         Callbacks may persist and project the claimed paths, but must not re-enter
@@ -138,10 +137,8 @@ class ExportJobCoordinator:
                 output = self._claim_output(spec)
                 jobs.append(CoordinatorJob(spec, output, loop.create_future(), created_at=self._now()))
             claimed = tuple(jobs)
-            if before_admission is not None:
-                await before_admission(claimed)
-            for job in jobs:
-                await self._notify(job)
+            if claimed and self._before_admission is not None:
+                await self._before_admission(claimed)
         except BaseException:
             for job in jobs:
                 self._claims.pop(self._output_key(job.output), None)
@@ -197,13 +194,10 @@ class ExportJobCoordinator:
 
     async def _run(self, job: CoordinatorJob) -> None:
         try:
-            job.status = "queued"
-            await self._notify(job)
             while True:
                 rate_limit = None
                 async with self._slots:
                     job.status = "running"
-                    job.attempt += 1
                     job.started_at = self._now()
                     job.error = None
                     await self._notify(job)

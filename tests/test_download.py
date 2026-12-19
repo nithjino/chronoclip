@@ -222,7 +222,6 @@ def test_download_emits_initial_throttled_and_final_progress(
     assert response.released is True
     assert [event.downloaded_bytes for event in progress] == [0, len(video), len(video)]
     assert [event.total_bytes for event in progress] == [content_length, content_length, content_length]
-    assert progress[0].elapsed_seconds == 0
     assert progress[0].bytes_per_second == 0
     assert progress[1].bytes_per_second == pytest.approx(80)
     assert progress[-1].bytes_per_second == pytest.approx(160 / 3)

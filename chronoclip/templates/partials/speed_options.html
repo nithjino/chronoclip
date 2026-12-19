@@ -1,0 +1,10 @@
+{% macro speed_options(speeds) %}
+  <div class="speed-row">
+    {% for speed in speeds %}
+      <label class="speed-option">
+        <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
+        <span>{{ speed | replace('x', '×') }}</span>
+      </label>
+    {% endfor %}
+  </div>
+{% endmacro %}

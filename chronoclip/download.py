@@ -53,7 +53,6 @@ class DownloadProgress:
     downloaded_bytes: int
     total_bytes: int | None
     bytes_per_second: float
-    elapsed_seconds: float
 
 
 ProgressCallback = Callable[[DownloadProgress], None]
@@ -273,6 +272,5 @@ def _emit_progress(
             downloaded_bytes=downloaded_bytes,
             total_bytes=total_bytes,
             bytes_per_second=bytes_per_second,
-            elapsed_seconds=elapsed_seconds,
         )
     )

@@ -1,0 +1,30 @@
+{% from "partials/icons.html" import icon %}
+{% macro play_export(id, url, delete_url, title, description, filename, size, label) %}
+  <button
+    class="icon-button play-button"
+    type="button"
+    data-play-id="{{ id }}"
+    data-video-url="{{ url }}/play"
+    data-download-url="{{ url }}"
+    data-delete-url="{{ delete_url }}"
+    data-title="{{ title }}"
+    data-meta="{{ description }}"
+    data-file="{{ filename }}"
+    data-size="{{ size | bytes if size is not none else '' }}"
+    aria-label="{{ label }}"
+    title="Play"
+  >{{ icon('play', 18) }}</button>
+{% endmacro %}
+
+{% macro delete_export(url, label, confirmation) %}
+  <button
+    class="icon-button danger"
+    type="button"
+    hx-delete="{{ url }}"
+    hx-confirm="{{ confirmation }}"
+    hx-target="#notifications"
+    hx-swap="innerHTML"
+    aria-label="{{ label }}"
+    title="Delete"
+  >{{ icon('trash', 18) }}</button>
+{% endmacro %}

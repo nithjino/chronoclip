@@ -5,7 +5,12 @@ from typing import TYPE_CHECKING
 
 from chronoclip.config import Config
 from chronoclip.protect import CameraInfo
-from chronoclip.schedule import daily_output_path, latest_complete_local_day, local_day_bounds
+from chronoclip.schedule import (
+    daily_output_path,
+    latest_complete_local_day,
+    local_day_bounds,
+    seconds_until_next_local_day,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,3 +45,11 @@ def test_latest_complete_local_day_uses_previous_calendar_date() -> None:
     now = datetime(2026, 7, 13, 15, tzinfo=UTC)
 
     assert latest_complete_local_day(now, "UTC") == date(2026, 7, 12)
+
+
+def test_scheduler_waits_until_midnight_across_offset_changes() -> None:
+    spring = datetime(2026, 3, 8, 5, tzinfo=UTC)
+    fall = datetime(2026, 11, 1, 4, tzinfo=UTC)
+
+    assert seconds_until_next_local_day(spring, "America/New_York") == 23 * 3600
+    assert seconds_until_next_local_day(fall, "America/New_York") == 25 * 3600

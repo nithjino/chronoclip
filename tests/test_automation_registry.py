@@ -97,14 +97,14 @@ def test_success_advances_the_day_once_and_keeps_stopped_status(registry_with_au
     assert failed.next_retry_at == automation.created_at
     assert failed.consecutive_failures == 1
     registry.stop(automation.id)
-    complete = registry.record_success(automation.id, automation.next_day, advance_day=True)
+    complete = registry.record_success(automation.id, automation.next_day)
     assert complete.status == "stopped"
     assert complete.next_day == date(2026, 8, 23)
     assert complete.last_completed_day == automation.next_day
     assert complete.consecutive_failures == 0
     assert complete.last_error is None
     with pytest.raises(RegistryError, match="exactly once"):
-        registry.record_success(automation.id, automation.next_day, advance_day=True)
+        registry.record_success(automation.id, automation.next_day)
 
 
 @pytest.mark.parametrize("transition", ["add", "edit", "stop", "pause", "resume", "failure", "success", "delete"])
@@ -132,7 +132,7 @@ def test_transition_rolls_back_failed_persistence(registry_with_automation, monk
         "pause": lambda: registry.pause(automation.id, "unavailable"),
         "resume": lambda: registry.resume(automation.id),
         "failure": lambda: registry.record_failure(automation.id, attempt=1, error="failed", retry_at=None),
-        "success": lambda: registry.record_success(automation.id, automation.next_day, advance_day=True),
+        "success": lambda: registry.record_success(automation.id, automation.next_day),
         "delete": lambda: registry.delete(automation.id),
     }
     with monkeypatch.context() as patch:

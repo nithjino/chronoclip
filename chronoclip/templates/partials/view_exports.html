@@ -17,7 +17,6 @@
           {{ icon('video', 18) }}<span class="sr-only">Camera</span>
           <select name="camera" id="filter-camera">
             <option value="">All cameras</option>
-            {% for camera_id, camera_name in history_cameras %}<option value="{{ camera_id }}">{{ camera_name }}</option>{% endfor %}
           </select>
         </label>
         <label class="filter">
@@ -46,6 +45,12 @@
       >
         <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading exports…</div>
       </div>
+      <details class="older" id="older-exports">
+        <summary>{{ icon('archive', 20) }} <span>Older exports</span> {{ icon('chevron-right', 18) }}</summary>
+        <div id="older-exports-list" hx-get="/partials/older-exports" hx-trigger="refresh">
+          <p class="muted small">Loading older exports…</p>
+        </div>
+      </details>
     </div>
 
     <section class="player" aria-labelledby="player-title" id="player">

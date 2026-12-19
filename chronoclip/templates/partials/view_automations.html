@@ -1,4 +1,5 @@
 {% from "partials/icons.html" import icon %}
+{% from "partials/speed_options.html" import speed_options %}
 <div class="page">
   <div class="page-head">
     <h1 id="automations-title" tabindex="-1">Daily Automations</h1>
@@ -28,20 +29,13 @@
         </label>
         <fieldset class="settings-group">
           <legend class="legend-row">Cameras <span class="muted" id="automation-selection-count">0 selected</span></legend>
-          <div id="automation-camera-picker" class="camera-tiles" hx-get="/partials/cameras" hx-trigger="load" hx-swap="innerHTML">
+          <div id="automation-camera-picker" class="camera-tiles" hx-get="/partials/cameras" hx-trigger="refresh" hx-swap="innerHTML">
             <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Finding cameras…</div>
           </div>
         </fieldset>
         <fieldset class="settings-group">
           <legend>Playback speed</legend>
-          <div class="speed-row">
-            {% for speed in speeds %}
-              <label class="speed-option">
-                <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
-                <span>{{ speed | replace('x', '×') }}</span>
-              </label>
-            {% endfor %}
-          </div>
+          {{ speed_options(speeds) }}
           <p class="field-note">Speed is fixed once the automation is created.</p>
         </fieldset>
         <p class="automation-summary" id="automation-summary">{{ icon('film', 18) }} <span>Select at least one camera</span></p>

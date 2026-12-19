@@ -13,7 +13,7 @@ from uiprotect.exceptions import UnifiProtectError
 
 from chronoclip import ChronoclipError, OperationTimeoutError
 from chronoclip.download import download_timelapse
-from chronoclip.protect import load_cameras, parse_connection
+from chronoclip.protect import RecordingSnapshotNotFound, load_cameras, parse_connection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -63,14 +63,18 @@ async def list_available_cameras(clients: ProtectClients, config: ConnectionSett
 
 async def fetch_camera_thumbnail(
     clients: ProtectClients,
-    config: Config,
+    config: ConnectionSettings,
     camera: CameraInfo,
     timestamp: datetime,
     *,
     width: int = 384,
     height: int = 216,
+    live_fallback: bool = True,
 ) -> CameraThumbnail:
-    """Fetch an exact historical snapshot, falling back to the API-token live image."""
+    """Fetch an exact historical snapshot, falling back to the API-token live image when allowed.
+
+    Without the fallback, Protect's 404 for a missing recording reaches the caller.
+    """
     connection = parse_connection(config.instance_url)
     client = clients.get(config, connection)
     async with _operation_timeout(config.request_timeout_seconds, f"Thumbnail request for {camera.name}"):
@@ -85,22 +89,26 @@ async def fetch_camera_thumbnail(
                 )
             if image:
                 return CameraThumbnail(image, "exact")
+        except RecordingSnapshotNotFound:
+            if not live_fallback:
+                raise
         except Exception as exc:
             _LOGGER.warning("Exact thumbnail failed for %s: %s: %s", camera.name, type(exc).__name__, exc)
 
-        try:
-            image = await client.api_request_raw(
-                public_api=True,
-                raise_exception=True,
-                url=f"/v1/cameras/{camera.id}/snapshot",
-                params={"highQuality": "false"},
-                timeout=THUMBNAIL_TIMEOUT,
-            )
-        except Exception as exc:
-            _LOGGER.warning("Live thumbnail failed for %s: %s: %s", camera.name, type(exc).__name__, exc)
-            image = None
-        if image:
-            return CameraThumbnail(image, "live")
+        if live_fallback:
+            try:
+                image = await client.api_request_raw(
+                    public_api=True,
+                    raise_exception=True,
+                    url=f"/v1/cameras/{camera.id}/snapshot",
+                    params={"highQuality": "false"},
+                    timeout=THUMBNAIL_TIMEOUT,
+                )
+            except Exception as exc:
+                _LOGGER.warning("Live thumbnail failed for %s: %s: %s", camera.name, type(exc).__name__, exc)
+                image = None
+            if image:
+                return CameraThumbnail(image, "live")
         message = (
             f"Could not load a thumbnail for {camera.name}. Exact historical previews require the local "
             "Protect account's Livestream permission (readmedia/livestream); the live fallback requires "

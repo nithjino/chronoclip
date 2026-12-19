@@ -197,7 +197,7 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 .status-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 500; }
 .status-label.status-completed, .status-label.status-active { color: var(--success); }
 .status-label.status-failed { color: var(--danger); }
-.status-label.status-paused, .status-label.status-limited { color: var(--warning); }
+.status-label.status-paused { color: var(--warning); }
 .status-label.status-cancelled, .status-label.status-stopped, .status-label.status-removing { color: var(--muted); }
 .status-label.status-running { color: var(--accent); }
 .status-label.status-running .icon, .status-label.status-removing .icon { animation: spin 1.2s linear infinite; }
@@ -519,7 +519,7 @@ body[data-view="exports"] .strip-link { display: none; }
 .older summary:hover { background: var(--panel); }
 .older summary .icon-chevron-right { margin-left: auto; transition: transform 150ms var(--ease); }
 .older[open] summary .icon-chevron-right { transform: rotate(90deg); }
-.older > p { padding: 0 16px 8px; }
+.older p.small { padding: 0 16px 8px; }
 
 .player { position: sticky; top: 0; display: grid; gap: 20px; min-width: 0; }
 .player-stage { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: #111113; }

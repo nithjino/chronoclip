@@ -10,7 +10,7 @@ from uiprotect.exceptions import NotAuthorized
 
 from chronoclip import ChronoclipError, OperationTimeoutError, service
 from chronoclip.config import Config
-from chronoclip.protect import CameraInfo, ProtectClients
+from chronoclip.protect import CameraInfo, ProtectClients, RecordingSnapshotNotFound
 
 
 class _FakeClient:
@@ -35,14 +35,16 @@ class _FakeClient:
 
 
 class _LiveFallbackClient(_FakeClient):
-    def __init__(self) -> None:
+    def __init__(self, error: Exception) -> None:
         super().__init__()
+        self.error = error
         self.calls = 0
 
     async def api_request_raw(self, url: str, **kwargs: object) -> bytes | None:
         self.calls += 1
         if self.calls == 1:
-            raise NotAuthorized
+            assert self.error is not None
+            raise self.error
         assert kwargs.get("public_api") is True
         assert url == "/v1/cameras/camera-1/snapshot"
         return b"live-jpeg"
@@ -102,8 +104,9 @@ def test_thumbnail_permission_error_is_actionable() -> None:
         asyncio.run(service.fetch_camera_thumbnail(clients, config, camera, config.start))
 
 
-def test_thumbnail_falls_back_to_api_token_live_snapshot() -> None:
-    client = _LiveFallbackClient()
+@pytest.mark.parametrize("error", [NotAuthorized(), RecordingSnapshotNotFound()])
+def test_thumbnail_falls_back_to_api_token_live_snapshot(error: Exception) -> None:
+    client = _LiveFallbackClient(error)
     config = _config()
     camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
     clients = _clients(client)
@@ -113,6 +116,20 @@ def test_thumbnail_falls_back_to_api_token_live_snapshot() -> None:
     assert result.image == b"live-jpeg"
     assert result.source == "live"
     assert client.calls == 2
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"), [(NotAuthorized(), ChronoclipError), (RecordingSnapshotNotFound(), RecordingSnapshotNotFound)]
+)
+def test_exact_only_thumbnail_never_fetches_the_live_snapshot(error: Exception, raised: type[Exception]) -> None:
+    client = _LiveFallbackClient(error)
+    config = _config()
+    camera = CameraInfo(id="camera-1", name="Garage Door", state=None, model=None)
+
+    with pytest.raises(raised):
+        asyncio.run(service.fetch_camera_thumbnail(_clients(client), config, camera, config.start, live_fallback=False))
+
+    assert client.calls == 1
 
 
 def test_camera_discovery_timeout_covers_the_complete_operation(

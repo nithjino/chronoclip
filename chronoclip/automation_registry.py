@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from chronoclip import ChronoclipError
 from chronoclip.config import SPEED_TO_FPS
+from chronoclip.storage import write_atomically
 
 REGISTRY_VERSION = 3
 READABLE_REGISTRY_VERSIONS = frozenset({2, REGISTRY_VERSION})
@@ -156,20 +157,12 @@ class AutomationRegistry:
             "version": REGISTRY_VERSION,
             "automations": [_encode_automation(item) for item in self._automations.values()],
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f".{self.path.name}.{secrets.token_hex(8)}.tmp")
         try:
-            with temporary.open("x", encoding="utf-8") as file:
-                json.dump(payload, file, ensure_ascii=False, indent=2, sort_keys=True)
-                file.flush()
-                os.fsync(file.fileno())
-            temporary.replace(self.path)
+            content = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
+            write_atomically(self.path, content, sync=True)
         except OSError as exc:
             message = f"could not persist automation registry {self.path}: {exc}"
             raise RegistryError(message) from exc
-        finally:
-            with suppress(FileNotFoundError):
-                temporary.unlink()
 
     def list(self) -> tuple[DailyAutomation, ...]:
         """Return automations ordered by display name and ID."""
@@ -179,9 +172,13 @@ class AutomationRegistry:
         """Return whether a Daily Automation definition is still retained."""
         return automation_id in self._automations
 
+    def get(self, automation_id: str) -> DailyAutomation | None:
+        """Return the automation if it still exists."""
+        return self._automations.get(automation_id)
+
     def resolve(self, automation_id: str) -> DailyAutomation:
         """Return the automation with this ID."""
-        match = self._automations.get(automation_id)
+        match = self.get(automation_id)
         if match is None:
             message = f"automation does not exist: {automation_id}"
             raise RegistryError(message)
@@ -290,16 +287,20 @@ class AutomationRegistry:
             next_retry_at=retry_at,
         )
 
-    def record_success(self, selector: str, day: date, *, advance_day: bool) -> DailyAutomation:
-        """Clear failures and, for the oldest pending day, record a Processed Day."""
+    def record_success(self, selector: str, day: date) -> DailyAutomation:
+        """Record the oldest pending day as processed and clear failures."""
         automation = self.resolve(selector)
-        changes: dict[str, object] = {"consecutive_failures": 0, "next_retry_at": None, "last_error": None}
-        if advance_day:
-            if automation.next_day != day:
-                message = "Processed Day must advance the oldest pending day exactly once"
-                raise RegistryError(message)
-            changes |= {"next_day": day + timedelta(days=1), "last_completed_day": day}
-        return self._update(automation, **changes)
+        if automation.next_day != day:
+            message = "Processed Day must advance the oldest pending day exactly once"
+            raise RegistryError(message)
+        return self._update(
+            automation,
+            next_day=day + timedelta(days=1),
+            last_completed_day=day,
+            consecutive_failures=0,
+            next_retry_at=None,
+            last_error=None,
+        )
 
     def begin_remove(self, selector: str) -> DailyAutomation:
         """Mark an automation for removal so no new work starts."""

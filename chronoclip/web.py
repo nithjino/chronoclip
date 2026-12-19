@@ -11,7 +11,7 @@ import secrets
 import shutil
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Annotated, Any
@@ -34,8 +34,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from chronoclip import ChronoclipError, OperationTimeoutError, __version__
+from chronoclip.automation_registry import RegistryError
 from chronoclip.config import SPEED_TO_FPS
-from chronoclip.download import MEBIBYTE, format_bytes
+from chronoclip.download import format_bytes
+from chronoclip.jobs import TERMINAL_JOB_STATUSES, OutputCollisionError
+from chronoclip.schedule import local_day_bounds
 from chronoclip.web_state import ExportJob, WebCapacityError, WebSettings, WebState
 
 if TYPE_CHECKING:
@@ -59,7 +62,16 @@ LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 60.0
 LOW_STORAGE_PERCENT = 20
 RECENTLY_FINISHED_SECONDS = 60
-HISTORY_STATUSES = {"completed", "failed", "cancelled"}
+ARCHIVE_PAGE_SIZE = 50
+ACTION_ERRORS = (ChronoclipError, ValueError)
+ACTION_ERROR_STATUS = {
+    OutputCollisionError: 409,
+    WebCapacityError: 429,
+    OperationTimeoutError: 504,
+    RegistryError: 400,
+    ChronoclipError: 502,
+    ValueError: 400,
+}
 # Registry IDs include automation prefixes and composite batch/camera identifiers.
 JOB_ID = Annotated[str, ApiPath(min_length=8)]
 SCHEDULE_ID = Annotated[str, ApiPath(min_length=8)]
@@ -141,15 +153,11 @@ def _job_status(job: ExportJob) -> str:
 
 
 def _schedule_next_run(schedule: DailyAutomation, settings: WebSettings) -> str:
-    if schedule.status == "paused":
-        return "paused"
-    if schedule.status == "stopped":
-        return "stopped"
     if schedule.next_retry_at is not None:
         return _format_datetime(schedule.next_retry_at, settings)
     # Each automation keeps the timezone captured when it was created.
     timezone = ZoneInfo(schedule.timezone)
-    tomorrow = datetime.combine(datetime.now(timezone).date() + timedelta(days=1), datetime.min.time(), timezone)
+    tomorrow = local_day_bounds(datetime.now(timezone).date(), timezone)[1]
     return f"{tomorrow:%b} {tomorrow.day} at {tomorrow:%H:%M %Z}"
 
 
@@ -346,9 +354,6 @@ def _parse_export_range(form: ImmutableMultiDict[str, Any], settings: WebSetting
         raise ValueError(message)
     start = _parse_local_datetime(_required_form_value(form, "start", "Start time"), "Start time", settings)
     end = _parse_local_datetime(_required_form_value(form, "end", "End time"), "End time", settings)
-    if end <= start:
-        message = "End time must be after start time."
-        raise ValueError(message)
     return start, end, False
 
 
@@ -356,11 +361,9 @@ def _range_summary(form: ImmutableMultiDict[str, Any], settings: WebSettings) ->
     """Report elapsed seconds between the server-parsed boundaries, or why they are invalid."""
     try:
         start, end, _full_day = _parse_export_range(form, settings)
+        elapsed = settings.validate_export_range(start, end).total_seconds()
     except ValueError as exc:
         return {"elapsed_seconds": None, "error": str(exc)}
-    elapsed = (end.astimezone(UTC) - start.astimezone(UTC)).total_seconds()
-    if elapsed > settings.web_max_export_hours * SECONDS_PER_HOUR:
-        return {"elapsed_seconds": None, "error": f"Exports are limited to {settings.web_max_export_hours} hours."}
     return {"elapsed_seconds": int(elapsed), "error": None}
 
 
@@ -374,7 +377,7 @@ def _filtered_history(
     return [
         job
         for job in sorted(jobs, key=lambda item: item.created_at, reverse=True)
-        if job.status in HISTORY_STATUSES
+        if job.status in TERMINAL_JOB_STATUSES
         and (not camera or job.camera.id == camera)
         and (not status or job.status == status)
         and (bounds is None or (job.start < bounds[1] and job.end > bounds[0]))
@@ -494,14 +497,16 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         kind: str = "success",
         status_code: int = 200,
     ) -> HTMLResponse:
-        response = templates.TemplateResponse(
+        return templates.TemplateResponse(
             request=request,
             name="partials/message.html",
             context={"message": message, "kind": kind},
             status_code=status_code,
         )
-        response.headers["HX-Trigger"] = "stateChanged"
-        return response
+
+    def action_error(request: Request, error: Exception) -> HTMLResponse:
+        status_code = next(code for error_type, code in ACTION_ERROR_STATUS.items() if isinstance(error, error_type))
+        return message_response(request, str(error) or type(error).__name__, kind="error", status_code=status_code)
 
     def login_response(
         request: Request,
@@ -580,7 +585,6 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     @application.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> Response:
         now = configured_settings.now()
-        history_cameras = {job.camera.id: job.camera.name for job in web_state.jobs.values()}
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -590,7 +594,6 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
                 "yesterday": (now.date() - timedelta(days=1)).isoformat(),
                 "today": now.date().isoformat(),
                 "now_local": now.strftime("%Y-%m-%dT%H:%M"),
-                "history_cameras": sorted(history_cameras.items(), key=lambda item: item[1].casefold()),
                 "authentication_enabled": configured_settings.web_password is not None,
                 "web_username": configured_settings.web_username,
             },
@@ -646,22 +649,38 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         camera: Annotated[str, Query(max_length=200)] = "",
         day: Annotated[str, Query(max_length=10)] = "",
         status: Annotated[str, Query(max_length=10)] = "",
+        selected_file: Annotated[str, Query(max_length=255)] = "",
     ) -> Response:
         all_jobs = list(web_state.jobs.values())
+        cameras = {job.camera.id: job.camera.name for job in all_jobs if job.terminal}
+        if camera not in cameras:
+            camera = ""  # The camera's last export is gone, so the dropdown can no longer show this filter.
         history = _filtered_history(all_jobs, configured_settings, camera, day, status)
-        unlisted_exports = await web_state.unlisted_exports()
         playable = [job.id for job in all_jobs if job.status == "completed"]
-        playable += [f"file:{item.name}" for item in unlisted_exports]
+        if selected_file and await web_state.unlisted_export_path(selected_file) is not None:
+            playable.append(f"file:{selected_file}")
         return templates.TemplateResponse(
             request=request,
             name="partials/jobs.html",
             context={
                 "jobs": history,
                 "filtered": bool(camera or day or status),
-                "any_history": bool(all_jobs),
-                "unlisted_exports": unlisted_exports,
+                "history_cameras": sorted(cameras.items(), key=lambda item: item[1].casefold()),
+                "selected_camera": camera,
                 "playable": playable,
             },
+        )
+
+    @application.get("/partials/older-exports", response_class=HTMLResponse)
+    async def older_exports(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> Response:
+        files = await web_state.unlisted_exports()
+        last_page = max(1, (len(files) + ARCHIVE_PAGE_SIZE - 1) // ARCHIVE_PAGE_SIZE)
+        page = min(page, last_page)
+        start = (page - 1) * ARCHIVE_PAGE_SIZE
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/older_exports.html",
+            context={"files": files[start : start + ARCHIVE_PAGE_SIZE], "page": page, "last_page": last_page},
         )
 
     @application.get("/partials/activity", response_class=HTMLResponse)
@@ -685,7 +704,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             name="partials/storage.html",
             context={
                 "used_bytes": await web_state.export_storage_bytes(),
-                "quota_bytes": configured_settings.web_storage_quota_mib * MEBIBYTE,
+                "quota_bytes": configured_settings.storage_quota_bytes,
             },
         )
 
@@ -711,14 +730,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             start, end, full_day = _parse_export_range(form, configured_settings)
             speed = _parse_speed(form)
             created = await web_state.create_jobs(camera_ids, start, end, speed, full_day=full_day)
-        except WebCapacityError as exc:
-            return message_response(request, str(exc), kind="error", status_code=429)
-        except OperationTimeoutError as exc:
-            return message_response(request, str(exc), kind="error", status_code=504)
-        except ChronoclipError as exc:
-            return message_response(request, str(exc), kind="error", status_code=502)
-        except ValueError as exc:
-            return message_response(request, str(exc), kind="error", status_code=400)
+        except ACTION_ERRORS as exc:
+            return action_error(request, exc)
         noun = "export" if len(created) == 1 else "exports"
         return message_response(request, f"Started {len(created)} {noun}.")
 
@@ -730,12 +743,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             camera_ids = _form_values(form, "camera_ids")
             speed = _parse_speed(form)
             automation = await web_state.create_automation(name, camera_ids, speed)
-        except OperationTimeoutError as exc:
-            return message_response(request, str(exc), kind="error", status_code=504)
-        except ChronoclipError as exc:
-            return message_response(request, str(exc), kind="error", status_code=502)
-        except ValueError as exc:
-            return message_response(request, str(exc), kind="error", status_code=400)
+        except ACTION_ERRORS as exc:
+            return action_error(request, exc)
         count = len(automation.cameras)
         noun = "camera" if count == 1 else "cameras"
         return message_response(request, f"Created Daily Automation for {count} {noun}.")
@@ -772,10 +781,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     async def retry_job(request: Request, job_id: JOB_ID) -> Response:
         try:
             await web_state.retry_job(job_id)
-        except WebCapacityError as exc:
-            return message_response(request, str(exc), kind="error", status_code=429)
-        except ValueError as exc:
-            return message_response(request, str(exc), kind="error", status_code=400)
+        except ACTION_ERRORS as exc:
+            return action_error(request, exc)
         return message_response(request, "Export queued again.")
 
     @application.get("/partials/automations/{automation_id}/edit", response_class=HTMLResponse)
@@ -901,10 +908,14 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
     async def export_thumbnail(job_id: JOB_ID) -> Response:
         try:
             image = await web_state.job_thumbnail(job_id)
+        except OperationTimeoutError as exc:
+            return PlainTextResponse(str(exc), status_code=504, headers={"Cache-Control": "no-store"})
         except ChronoclipError as exc:
-            return PlainTextResponse(str(exc), status_code=502)
+            return PlainTextResponse(str(exc), status_code=502, headers={"Cache-Control": "no-store"})
         if image is None:
-            return PlainTextResponse("No thumbnail for this export.", status_code=404)
+            return PlainTextResponse(
+                "No thumbnail for this export.", status_code=404, headers={"Cache-Control": "no-store"}
+            )
         return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @application.get("/exports/{job_id}/play")
