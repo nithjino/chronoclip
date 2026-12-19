@@ -9,12 +9,13 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 from urllib.parse import ParseResult, urlparse
 
 from platformdirs import user_config_path
 from uiprotect import ProtectApiClient
-from uiprotect.exceptions import NvrError
+from uiprotect.exceptions import BadRequest, NvrError
 
 from chronoclip import ChronoclipError, ProtectRateLimitError
 
@@ -55,6 +56,10 @@ class CameraInfo:
     name: str
     state: str | None
     model: str | None
+
+
+class RecordingSnapshotNotFound(BadRequest):
+    """Protect explicitly returned HTTP 404 for a historical snapshot."""
 
 
 class _RetryingProtectApiClient(ProtectApiClient):
@@ -133,6 +138,13 @@ class _RetryingProtectApiClient(ProtectApiClient):
             retry_after = _parse_retry_after(response)
             self.rate_limit_retry_after = retry_after
             raise rate_limit_error(retry_after)
+        if (
+            raise_exception
+            and response.status == HTTPStatus.NOT_FOUND
+            and response.url.path.endswith("/recording-snapshot")
+        ):
+            message = f"Protect resource not found: {response.url}"
+            raise RecordingSnapshotNotFound(message)
         await super()._raise_for_status(response, raise_exception)  # pyright: ignore[reportPrivateUsage]
 
 

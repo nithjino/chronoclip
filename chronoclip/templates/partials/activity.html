@@ -1,6 +1,6 @@
 {% from "partials/icons.html" import icon %}
 {% set lead = active[0] if active else none %}
-<div class="activity-inner" data-finished='{{ finished | map(attribute="id") | list | tojson }}'>
+<div>
   {% for job in finished %}
     <span hidden data-finished-id="{{ job.id }}" data-kind="{{ 'success' if job.status == 'completed' else 'error' }}">{{ job.camera.name }} export {{ 'is ready' if job.status == 'completed' else ('was cancelled' if job.status == 'cancelled' else 'failed') }}.</span>
   {% endfor %}

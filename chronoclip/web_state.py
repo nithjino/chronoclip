@@ -7,13 +7,14 @@ import json
 import logging
 import os
 import secrets
+import stat
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Literal, cast
+from typing import Protocol, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from chronoclip import ChronoclipError
@@ -30,14 +31,26 @@ from chronoclip.config import (
     ConnectionSettings,
     is_truthy,
 )
-from chronoclip.download import MEBIBYTE, DownloadProgress, default_output_path, format_bytes
-from chronoclip.jobs import DEFAULT_MAX_ACTIVE_EXPORTS, CoordinatorJob, ExportJobCoordinator, ExportJobSpec
-from chronoclip.protect import CameraInfo, ProtectClients
-from chronoclip.schedule import DailyAutomationEngine, ResolvedAutomation, seconds_until_next_local_day
+from chronoclip.download import MEBIBYTE, DownloadProgress, default_output_path, format_bytes, validate_mp4
+from chronoclip.jobs import (
+    DEFAULT_MAX_ACTIVE_EXPORTS,
+    TERMINAL_JOB_STATUSES,
+    CoordinatorJob,
+    ExportJobCoordinator,
+    ExportJobSpec,
+    JobStatus,
+)
+from chronoclip.protect import CameraInfo, ProtectClients, RecordingSnapshotNotFound
+from chronoclip.schedule import (
+    DailyAutomationEngine,
+    ResolvedAutomation,
+    elapsed_time,
+    local_day_bounds,
+    seconds_until_next_local_day,
+)
 from chronoclip.service import CameraThumbnail, export_timelapse, fetch_camera_thumbnail, list_available_cameras
+from chronoclip.storage import write_atomically
 
-JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
-TERMINAL_JOB_STATUSES: frozenset[JobStatus] = frozenset({"completed", "failed", "cancelled"})
 ALL_JOB_STATUSES: frozenset[JobStatus] = frozenset({"queued", "running", *TERMINAL_JOB_STATUSES})
 CAMERA_CACHE_SECONDS = 60.0
 MAX_VISIBLE_JOBS = 100
@@ -47,7 +60,18 @@ DEFAULT_STORAGE_QUOTA_MIB = 100 * 1024
 _LOGGER = logging.getLogger(__name__)
 
 CameraLoader = Callable[[ConnectionSettings], Awaitable[list[CameraInfo]]]
-ThumbnailLoader = Callable[[Config, CameraInfo, datetime], Awaitable[CameraThumbnail]]
+
+
+class ThumbnailLoader(Protocol):
+    """Load a camera preview for one instant."""
+
+    def __call__(
+        self, config: ConnectionSettings, camera: CameraInfo, timestamp: datetime, /, *, live_fallback: bool = True
+    ) -> Awaitable[CameraThumbnail]:
+        """Without the live fallback, a missing recording raises RecordingSnapshotNotFound."""
+        ...
+
+
 Exporter = Callable[[Config, CameraInfo, Path, Callable[[DownloadProgress], None] | None], Awaitable[None]]
 
 
@@ -176,9 +200,23 @@ class WebSettings:
 
     def day_bounds(self, day: date) -> tuple[datetime, datetime]:
         """Return configured-local midnights surrounding one calendar day."""
-        start = self.localize(datetime.combine(day, datetime.min.time()))
-        end = self.localize(datetime.combine(day + timedelta(days=1), datetime.min.time()))
-        return start, end
+        return local_day_bounds(day, self.timezone)
+
+    def validate_export_range(self, start: datetime, end: datetime) -> timedelta:
+        """Return the elapsed duration of an allowed export range."""
+        elapsed = elapsed_time(start, end)
+        if elapsed <= timedelta():
+            message = "End time must be after start time."
+            raise ValueError(message)
+        if elapsed > timedelta(hours=self.web_max_export_hours):
+            message = f"Exports are limited to {self.web_max_export_hours} hours."
+            raise WebCapacityError(message)
+        return elapsed
+
+    @property
+    def storage_quota_bytes(self) -> int:
+        """Return the configured export storage limit in bytes."""
+        return self.web_storage_quota_mib * MEBIBYTE
 
     def connection_settings(self) -> ConnectionSettings:
         """Resolve server connection facts without choosing export policy."""
@@ -217,7 +255,6 @@ class ExportJob:
     downloaded_bytes: int = 0
     total_bytes: int | None = None
     bytes_per_second: float = 0.0
-    elapsed_seconds: float = 0.0
     created_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -281,20 +318,22 @@ class WebState:
         self._cameras: list[CameraInfo] = []
         self._cameras_loaded_at = 0.0
         self._camera_lock = asyncio.Lock()
+        self._thumbnail_tasks: dict[str, asyncio.Task[bytes | None]] = {}
         self._coordinator = ExportJobCoordinator(
             max_active=settings.web_max_active_exports,
+            before_admission=self._admit_jobs,
             on_transition=self._coordinator_transition,
         )
         self._job_mutation_lock = asyncio.Lock()
-        self._job_persist_lock = asyncio.Lock()
         self._job_state_file = settings.data_dir / "web-jobs.json"
         self._automation_registry = AutomationRegistry(settings.data_dir / "web-automations.json")
         self._automation_tasks: dict[str, asyncio.Task[None]] = {}
+        self._automation_wakes: dict[str, asyncio.Event] = {}
         self._automation_engine = DailyAutomationEngine(
             self._automation_registry,
             self._coordinator,
             resolve_connection=self._resolve_web_automation,
-            exporter=self._export_automation_job,
+            exporter=self._run_export,
             check_storage=self._daily_storage_problem,
         )
 
@@ -331,9 +370,17 @@ class WebState:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        thumbnails = list(self._thumbnail_tasks.values())
+        for task in thumbnails:
+            task.cancel()
+        if thumbnails:
+            await asyncio.gather(*thumbnails, return_exceptions=True)
         await self._coordinator.close()
-        await self._persist_jobs()
-        await self._protect.close()
+        try:
+            async with self._job_mutation_lock:
+                await self._persist_jobs()
+        finally:
+            await self._protect.close()
 
     async def cameras(self, *, refresh: bool = False) -> list[CameraInfo]:
         """Return cached cameras, refreshing them when stale or requested."""
@@ -356,34 +403,48 @@ class WebState:
     async def thumbnail(self, camera_id: str, timestamp: datetime) -> CameraThumbnail:
         """Fetch a timestamp preview using server-held credentials."""
         camera = await self.camera(camera_id)
-        config = self.settings.config(timestamp, timestamp + timedelta(seconds=1), "600x")
-        return await self._thumbnail_loader(config, camera, timestamp)
+        return await self._thumbnail_loader(self.settings.connection_settings(), camera, timestamp)
 
     async def job_thumbnail(self, job_id: str) -> bytes | None:
         """Return the export's first-frame snapshot, fetched from Protect once and then kept on disk."""
         job = self.jobs.get(job_id)
         if job is None or job.status != "completed":
             return None
-        path = self._thumbnail_path(job_id)
-        with suppress(FileNotFoundError):
-            return await asyncio.to_thread(path.read_bytes) or None
-        config = self.settings.config(job.start, job.start + timedelta(seconds=1), "600x")
-        result = await self._thumbnail_loader(config, job.camera, job.start)
-        # The live fallback shows the camera now, not this export. Protect answered, so the recording is gone:
-        # an empty file remembers that instead of asking Protect again on every list refresh.
-        image = result.image if result.source == "exact" else b""
-        await asyncio.to_thread(self._write_thumbnail, path, image)
-        return image or None
+        task = self._thumbnail_tasks.get(job_id)
+        if task is None:
+            task = asyncio.create_task(self._cache_job_thumbnail(job))
+            self._thumbnail_tasks[job_id] = task
+            task.add_done_callback(self._observe_thumbnail_result)
+        return await asyncio.shield(task)
+
+    @staticmethod
+    def _observe_thumbnail_result(task: asyncio.Task[bytes | None]) -> None:
+        # The shared fetch may finish after every requesting browser disconnects.
+        if not task.cancelled():
+            task.exception()
+
+    async def _cache_job_thumbnail(self, job: ExportJob) -> bytes | None:
+        path = self._thumbnail_path(job.id)
+        try:
+            with suppress(FileNotFoundError):
+                return await asyncio.to_thread(path.read_bytes) or None
+
+            connection = self.settings.connection_settings()
+            # A live image would show the camera now, not this export, so only the exact frame is useful.
+            try:
+                image = (await self._thumbnail_loader(connection, job.camera, job.start, live_fallback=False)).image
+            except RecordingSnapshotNotFound:
+                image = b""  # Protect confirmed the recording is gone: remember it instead of asking again.
+            async with self._job_mutation_lock:
+                if self.jobs.get(job.id) is not job or job.status != "completed":
+                    return None
+                await asyncio.to_thread(write_atomically, path, image)
+            return image or None
+        finally:
+            self._thumbnail_tasks.pop(job.id, None)
 
     def _thumbnail_path(self, job_id: str) -> Path:
         return self.settings.data_dir / "thumbnails" / f"{job_id}.jpg"
-
-    @staticmethod
-    def _write_thumbnail(path: Path, image: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        partial_path = path.with_name(f".{path.name}.part")
-        partial_path.write_bytes(image)
-        partial_path.replace(path)
 
     def _delete_orphan_thumbnails(self) -> None:
         for path in (self.settings.data_dir / "thumbnails").glob("*.jpg"):
@@ -409,50 +470,25 @@ class WebState:
         full_day: bool = False,
     ) -> list[ExportJob]:
         """Durably queue one bounded export job per selected camera."""
-        if end <= start:
-            message = "End time must be after start time."
-            raise ValueError(message)
-        if end - start > timedelta(hours=self.settings.web_max_export_hours):
-            message = f"Exports are limited to {self.settings.web_max_export_hours} hours."
-            raise WebCapacityError(message)
+        self.settings.validate_export_range(start, end)
         selected = await self._selected_cameras(camera_ids)
         await self.prune_exports()
-        async with self._job_mutation_lock:
-            await self._ensure_export_capacity(len(selected))
-            config = self.settings.config(start, end, speed, full_day=full_day or daily)
-            jobs = [
-                ExportJob(
-                    id=secrets.token_urlsafe(9),
-                    camera=camera,
-                    start=start,
-                    end=end,
-                    speed=speed,
+        config = self.settings.config(start, end, speed, full_day=full_day or daily)
+        specs = []
+        for camera in selected:
+            job_id = secrets.token_urlsafe(9)
+            specs.append(
+                ExportJobSpec.create(
                     output=self.settings.output_dir / default_output_path(config, camera).name,
+                    operation=partial(self._run_export, job_id, config, camera),
+                    job_id=job_id,
+                    config=config,
+                    camera=camera,
                     daily=daily,
-                    full_day=config.full_day,
-                    created_at=self.settings.now(),
                 )
-                for camera in selected
-            ]
-            previous_jobs = dict(self.jobs)
-
-            async def persist_intent(claimed: tuple[CoordinatorJob, ...]) -> None:
-                for job, runtime in zip(jobs, claimed, strict=True):
-                    job.output = runtime.output
-                    self.jobs[job.id] = job
-                self._trim_jobs()
-                await self._persist_jobs()
-
-            try:
-                await self._coordinator.submit(
-                    (self._job_spec(job, config) for job in jobs),
-                    before_admission=persist_intent,
-                )
-            except BaseException:
-                self.jobs = previous_jobs
-                raise
-            self._changed()
-            return jobs
+            )
+        admitted = await self._coordinator.submit(specs)
+        return [self.jobs[job.id] for job in admitted]
 
     async def cancel_job(self, job_id: str) -> JobStatus:
         """Cancel a queued or running job; a job that already finished keeps its file and history."""
@@ -465,7 +501,7 @@ class WebState:
         return job.status
 
     async def remove_job(self, job_id: str) -> None:
-        """Delete a finished, failed or cancelled job and its output file."""
+        """Delete a terminal job and the artifact it completed, if any."""
         async with self._job_mutation_lock:
             job = self.jobs.get(job_id)
             if job is None:
@@ -474,7 +510,8 @@ class WebState:
             if not job.terminal:
                 message = "Cancel this export before deleting it."
                 raise ValueError(message)
-            await asyncio.to_thread(job.output.unlink, missing_ok=True)
+            if job.status == "completed":
+                await asyncio.to_thread(job.output.unlink, missing_ok=True)
             await asyncio.to_thread(self._thumbnail_path(job_id).unlink, missing_ok=True)
             del self.jobs[job_id]
             try:
@@ -494,22 +531,27 @@ class WebState:
 
     async def unlisted_exports(self) -> list[ExportFile]:
         """Return finished videos with no job in the list, newest first."""
-        listed = {job.output.name for job in self.jobs.values() if job.status in {"queued", "running", "completed"}}
-        return await asyncio.to_thread(self._read_export_files, listed)
+        return await asyncio.to_thread(self._read_export_files, self._listed_exports())
 
     async def unlisted_export_path(self, name: str) -> Path | None:
-        """Resolve a filename only if it is a listed unlisted export."""
-        files = await self.unlisted_exports()
-        return self.settings.output_dir / name if any(item.name == name for item in files) else None
+        """Look up one archive file using the same eligibility rules as the listing."""
+        if Path(name).name != name or name in self._listed_exports():
+            return None
+        path = self.settings.output_dir / name
+        return path if await asyncio.to_thread(self._export_file, path) is not None else None
+
+    def _listed_exports(self) -> set[str]:
+        return {job.output.name for job in self.jobs.values() if not job.terminal or job.status == "completed"}
 
     async def remove_unlisted_export(self, name: str) -> None:
         """Delete a finished video that has no job."""
-        path = await self.unlisted_export_path(name)
-        if path is None:
-            message = "That export is no longer on the server."
-            raise ValueError(message)
-        await asyncio.to_thread(path.unlink, missing_ok=True)
-        self._changed()
+        async with self._job_mutation_lock:
+            path = await self.unlisted_export_path(name)
+            if path is None:
+                message = "That export is no longer on the server."
+                raise ValueError(message)
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+            self._changed()
 
     async def prune_exports(self) -> None:
         """Delete exports past the configured retention age and forget their jobs."""
@@ -573,12 +615,14 @@ class WebState:
             message = "Select at least one camera."
             raise ValueError(message)
         updated = self._automation_registry.edit(automation.id, name=name, cameras=cameras)
+        self._wake_automation(automation.id)
         self._changed()
         return updated
 
     async def stop_automation(self, automation_id: str) -> DailyAutomation:
         """Stop future batches without removing the automation."""
         automation = self._automation_registry.stop(automation_id)
+        self._wake_automation(automation_id)
         self._changed()
         return automation
 
@@ -586,6 +630,7 @@ class WebState:
         """Remove an automation after its submitted batch drains."""
         await self._automation_engine.remove(automation_id)
         task = self._automation_tasks.pop(automation_id, None)
+        self._automation_wakes.pop(automation_id, None)
         if task is not None:
             task.cancel()
         self._changed()
@@ -604,59 +649,62 @@ class WebState:
         self._changed()
         return automation
 
-    def _job_spec(self, job: ExportJob, config: Config) -> ExportJobSpec:
-        """Describe a manual export using the coordinator-provided output."""
-
-        async def operation(output: Path) -> None:
-            await self._exporter(config, job.camera, output, lambda progress: self._report_progress(job, progress))
-
-        return ExportJobSpec.create(output=job.output, operation=operation, job_id=job.id)
+    async def _admit_jobs(self, claimed: tuple[CoordinatorJob, ...]) -> None:
+        """Persist a claimed batch before exposing it or starting its workers."""
+        async with self._job_mutation_lock:
+            if claimed[0].spec.automation_id is None:
+                await self._ensure_export_capacity(len(claimed))
+            jobs = dict(self.jobs)
+            for runtime in claimed:
+                spec = runtime.spec
+                if spec.config is None or spec.camera is None:
+                    message = "Web export jobs require a camera and export configuration"
+                    raise ValueError(message)
+                jobs[runtime.id] = ExportJob(
+                    id=runtime.id,
+                    camera=spec.camera,
+                    start=spec.config.start,
+                    end=spec.config.end,
+                    speed=spec.config.speed,
+                    output=runtime.output,
+                    daily=spec.daily or spec.automation_id is not None,
+                    full_day=spec.config.full_day,
+                    created_at=runtime.created_at.astimezone(self.settings.timezone),
+                )
+            self._trim_jobs(jobs)
+            await self._persist_jobs(jobs)
+            self.jobs = jobs
+            self._changed()
 
     def _report_progress(self, job: ExportJob, progress: DownloadProgress) -> None:
         job.downloaded_bytes = progress.downloaded_bytes
         job.total_bytes = progress.total_bytes
         job.bytes_per_second = progress.bytes_per_second
-        job.elapsed_seconds = progress.elapsed_seconds
         self._changed(progress=True)
 
     async def _coordinator_transition(self, runtime: CoordinatorJob) -> None:
         """Project coordinator state into the retained Web job history."""
-        job = self.jobs.get(runtime.id)
-        spec = runtime.spec
-        if job is None and spec.config is not None and spec.camera is not None:
-            job = ExportJob(
-                id=runtime.id,
-                camera=spec.camera,
-                start=spec.config.start,
-                end=spec.config.end,
-                speed=spec.config.speed,
-                output=runtime.output,
-                daily=True,
-                full_day=True,
-                created_at=runtime.created_at.astimezone(self.settings.timezone),
-            )
-            self.jobs[job.id] = job
-        if job is None:
-            return
-        job.output = runtime.output
-        job.status = "queued" if runtime.status == "pending" else runtime.status
-        job.started_at = runtime.started_at.astimezone(self.settings.timezone) if runtime.started_at else None
-        job.finished_at = runtime.finished_at.astimezone(self.settings.timezone) if runtime.finished_at else None
-        job.error = runtime.error
-        if runtime.status != "running":
-            job.bytes_per_second = 0
-        self._changed()
-        if runtime.terminal:
-            self._trim_jobs()
-        await self._persist_jobs()
+        async with self._job_mutation_lock:
+            job = self.jobs[runtime.id]
+            job.status = runtime.status
+            job.started_at = runtime.started_at
+            job.finished_at = runtime.finished_at
+            job.error = runtime.error
+            if runtime.status != "running":
+                job.bytes_per_second = 0
+            self._changed()
+            if runtime.terminal:
+                self._trim_jobs(self.jobs)
+                await self._persist_jobs()
 
-    async def _run_automation(self, automation_id: str) -> None:
+    async def _run_automation(self, automation_id: str, wake: asyncio.Event) -> None:
         """Run one automation, reporting each pass to connected browsers."""
         registry = self._automation_registry
         with suppress(asyncio.CancelledError):
             while registry.contains(automation_id):
+                wake.clear()
                 try:
-                    progressed = await self._automation_engine.run_due_once(automation_id)
+                    progressed = await self._automation_engine.run_due_once(automation_id, wake=wake)
                 except Exception as exc:
                     # Pause visibly instead of letting the task end while the automation still looks active.
                     _LOGGER.exception("Daily Automation %s failed unexpectedly", automation_id)
@@ -667,39 +715,47 @@ class WebState:
                 if progressed or not registry.contains(automation_id):
                     continue
                 automation = registry.resolve(automation_id)
-                active = automation.status == "active"
-                await asyncio.sleep(
-                    seconds_until_next_local_day(self.settings.now(), automation.timezone) if active else 60.0
-                )
+                if automation.status == "active":
+                    delay = seconds_until_next_local_day(self.settings.now(), automation.timezone)
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(wake.wait(), timeout=delay)
+                else:
+                    await wake.wait()
 
     async def _resolve_web_automation(self, _automation: DailyAutomation) -> ResolvedAutomation:
         return ResolvedAutomation(self.settings.connection_settings(), tuple(await self.cameras(refresh=True)))
 
-    async def _export_automation_job(self, config: Config, camera: CameraInfo, output: Path) -> None:
-        job = next((item for item in self.jobs.values() if item.output == output and not item.terminal), None)
-        callback = None if job is None else lambda progress: self._report_progress(job, progress)
-        await self._exporter(config, camera, output, callback)
+    async def _run_export(self, job_id: str, config: Config, camera: CameraInfo, output: Path) -> None:
+        job = self.jobs[job_id]
+        await self._exporter(config, camera, output, partial(self._report_progress, job))
 
     def _start_automation_task(self, automation_id: str) -> None:
         task = self._automation_tasks.get(automation_id)
         if task is None or task.done():
+            wake = self._automation_wakes[automation_id] = asyncio.Event()
             self._automation_tasks[automation_id] = asyncio.create_task(
-                self._run_automation(automation_id),
+                self._run_automation(automation_id, wake),
                 name=f"daily-automation-{automation_id}",
             )
+        else:
+            self._wake_automation(automation_id)
+
+    def _wake_automation(self, automation_id: str) -> None:
+        wake = self._automation_wakes.get(automation_id)
+        if wake is not None:
+            wake.set()
 
     async def _daily_storage_problem(self) -> str | None:
         """Explain why a daily export must wait; its unknown size only counts once on disk."""
-        quota_bytes = self.settings.web_storage_quota_mib * MEBIBYTE
         try:
             await self.prune_exports()
-            usage_bytes = await asyncio.to_thread(self._output_storage_bytes)
+            quota = await self._full_storage_quota()
         except (OSError, WebCapacityError) as exc:
             return f"Could not check export storage: {exc}"
-        if usage_bytes < quota_bytes:
+        if quota is None:
             return None
         return (
-            f"Export storage is full ({format_bytes(usage_bytes)} of {format_bytes(quota_bytes)}). "
+            f"Export storage is full ({quota}). "
             "Delete old exports, or raise TIMELAPSE_WEB_STORAGE_QUOTA_MIB or set TIMELAPSE_WEB_RETENTION_DAYS, "
             "then Resume this automation."
         )
@@ -711,15 +767,17 @@ class WebState:
             message = "The export queue is full. Wait for an active export to finish and try again."
             raise WebCapacityError(message)
 
-        # Same rule as Daily Automations: an export's size is unknown until it is on disk.
-        quota_bytes = self.settings.web_storage_quota_mib * MEBIBYTE
+        quota = await self._full_storage_quota()
+        if quota is not None:
+            message = f"The export storage quota is full ({quota}). Delete old exports and try again."
+            raise WebCapacityError(message)
+
+    async def _full_storage_quota(self) -> str | None:
+        quota_bytes = self.settings.storage_quota_bytes
         usage_bytes = await asyncio.to_thread(self._output_storage_bytes)
         if usage_bytes >= quota_bytes:
-            message = (
-                f"The export storage quota is full ({format_bytes(usage_bytes)} of {format_bytes(quota_bytes)}). "
-                "Delete old exports and try again."
-            )
-            raise WebCapacityError(message)
+            return f"{format_bytes(usage_bytes)} of {format_bytes(quota_bytes)}"
+        return None
 
     def _output_storage_bytes(self) -> int:
         try:
@@ -736,11 +794,22 @@ class WebState:
         files: list[ExportFile] = []
         for path in self._export_paths():
             if path.name not in listed:
-                with suppress(OSError):
-                    stat = path.stat()
-                    modified = datetime.fromtimestamp(stat.st_mtime, self.settings.timezone)
-                    files.append(ExportFile(path.name, stat.st_size, modified))
-        return sorted(files, key=lambda item: item.modified, reverse=True)
+                file = self._export_file(path)
+                if file is not None:
+                    files.append(file)
+        return sorted(files, key=lambda item: (item.modified, item.name), reverse=True)
+
+    def _export_file(self, path: Path) -> ExportFile | None:
+        if path.name.startswith(".") or not path.match("*.mp4"):
+            return None
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        modified = datetime.fromtimestamp(info.st_mtime, self.settings.timezone)
+        return ExportFile(path.name, info.st_size, modified)
 
     def _delete_exports_before(self, cutoff: datetime, active: set[str]) -> set[str]:
         removed: set[str] = set()
@@ -755,12 +824,13 @@ class WebState:
                 _LOGGER.warning("Could not apply retention to %s", path, exc_info=True)
         return removed
 
-    def _trim_jobs(self) -> None:
-        excess = len(self.jobs) - MAX_VISIBLE_JOBS
+    @staticmethod
+    def _trim_jobs(jobs: dict[str, ExportJob]) -> None:
+        excess = len(jobs) - MAX_VISIBLE_JOBS
         if excess > 0:
-            terminal = sorted((job for job in self.jobs.values() if job.terminal), key=lambda job: job.created_at)
+            terminal = sorted((job for job in jobs.values() if job.terminal), key=lambda job: job.created_at)
             for job in terminal[:excess]:
-                del self.jobs[job.id]
+                del jobs[job.id]
 
     def _changed(self, *, progress: bool = False) -> None:
         self.version += 1
@@ -780,7 +850,7 @@ class WebState:
             raise ValueError(message)
         start = _stored_datetime(item["start"])
         end = _stored_datetime(item["end"])
-        if end <= start:
+        if elapsed_time(start, end) <= timedelta():
             message = "stored export range is invalid"
             raise ValueError(message)
         started_at, finished_at = item.get("started_at"), item.get("finished_at")
@@ -802,7 +872,6 @@ class WebState:
             downloaded_bytes=cast("int", item.get("downloaded_bytes") or 0),
             total_bytes=cast("int | None", item.get("total_bytes")),
             bytes_per_second=cast("float", item.get("bytes_per_second") or 0.0),
-            elapsed_seconds=cast("float", item.get("elapsed_seconds") or 0.0),
             created_at=_stored_datetime(item["created_at"]),
             started_at=_stored_datetime(started_at) if started_at else None,
             finished_at=_stored_datetime(finished_at) if finished_at else None,
@@ -823,9 +892,15 @@ class WebState:
                 job = self._stored_job(item)
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
-            if job.status in {"queued", "running"}:
-                job.status = "cancelled"
-                job.error = "The server stopped before this export completed."
+            if not job.terminal:
+                if validate_mp4(job.output):
+                    # The artifact may have been finalized just before the server stopped.
+                    job.status = "completed"
+                    job.error = None
+                else:
+                    job.status = "cancelled"
+                    job.error = "The server stopped before this export completed."
+                job.bytes_per_second = 0
                 job.finished_at = self.settings.now()
                 changed = True
             elif job.status == "completed" and not job.output.is_file():
@@ -835,56 +910,56 @@ class WebState:
             restored_jobs[job.id] = job
 
         self.jobs = restored_jobs
-        self._trim_jobs()
+        self._trim_jobs(self.jobs)
         if changed:
             await self._persist_jobs()
 
-    async def _persist_jobs(self) -> None:
-        async with self._job_persist_lock:
-            payload = {
-                "jobs": [
-                    {
-                        "id": job.id,
-                        "camera": {
-                            "id": job.camera.id,
-                            "name": job.camera.name,
-                            "state": job.camera.state,
-                            "model": job.camera.model,
-                        },
-                        "start": job.start.isoformat(),
-                        "end": job.end.isoformat(),
-                        "speed": job.speed,
-                        "output_name": job.output.name,
-                        "daily": job.daily,
-                        "full_day": job.full_day,
-                        "status": job.status,
-                        "downloaded_bytes": job.downloaded_bytes,
-                        "total_bytes": job.total_bytes,
-                        "bytes_per_second": job.bytes_per_second,
-                        "elapsed_seconds": job.elapsed_seconds,
-                        "created_at": job.created_at.isoformat(),
-                        "started_at": job.started_at.isoformat() if job.started_at else None,
-                        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
-                        "error": job.error,
-                    }
-                    for job in self.jobs.values()
-                ]
-            }
+    async def _persist_jobs(self, jobs: dict[str, ExportJob] | None = None) -> None:
+        retained = self.jobs if jobs is None else jobs
+        payload = {
+            "jobs": [
+                {
+                    "id": job.id,
+                    "camera": {
+                        "id": job.camera.id,
+                        "name": job.camera.name,
+                        "state": job.camera.state,
+                        "model": job.camera.model,
+                    },
+                    "start": job.start.isoformat(),
+                    "end": job.end.isoformat(),
+                    "speed": job.speed,
+                    "output_name": job.output.name,
+                    "daily": job.daily,
+                    "full_day": job.full_day,
+                    "status": job.status,
+                    "downloaded_bytes": job.downloaded_bytes,
+                    "total_bytes": job.total_bytes,
+                    "bytes_per_second": job.bytes_per_second,
+                    "created_at": job.created_at.isoformat(),
+                    "started_at": job.started_at.isoformat() if job.started_at else None,
+                    "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+                    "error": job.error,
+                }
+                for job in retained.values()
+            ]
+        }
+        try:
+            write = asyncio.create_task(
+                asyncio.to_thread(self._write_job_state, json.dumps(payload, indent=2, sort_keys=True))
+            )
             try:
-                await asyncio.to_thread(self._write_job_state, json.dumps(payload, indent=2, sort_keys=True))
-            except Exception:
-                _LOGGER.exception("Failed to persist web export state to %s", self._job_state_file)
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                # Hold the caller's mutation lock until the writer has finished replacing the file.
+                await write
                 raise
+        except Exception:
+            _LOGGER.exception("Failed to persist web export state to %s", self._job_state_file)
+            raise
 
     def _write_job_state(self, serialized: str) -> None:
-        self.settings.data_dir.mkdir(parents=True, exist_ok=True)
-        temporary = self._job_state_file.with_name(f".{self._job_state_file.name}.{secrets.token_hex(8)}.tmp")
-        try:
-            temporary.write_text(serialized, encoding="utf-8")
-            temporary.replace(self._job_state_file)
-        finally:
-            with suppress(FileNotFoundError):
-                temporary.unlink()
+        write_atomically(self._job_state_file, serialized.encode("utf-8"))
 
     @staticmethod
     def _prepare_storage_directory(directory: Path) -> None:

@@ -1,43 +1,40 @@
 {% from "partials/icons.html" import icon %}
+{% from "partials/export_actions.html" import play_export, delete_export %}
+<select hx-swap-oob="innerHTML:#filter-camera">
+  <option value="">All cameras</option>
+  {% for camera_id, camera_name in history_cameras %}
+    <option value="{{ camera_id }}" {% if camera_id == selected_camera %}selected{% endif %}>{{ camera_name }}</option>
+  {% endfor %}
+</select>
 <div class="history" data-playable='{{ playable | tojson }}'>
-{% if not jobs and not unlisted_exports and not any_history %}
+{% if not jobs %}
   <div class="empty-state">
-    <strong>No exports yet</strong>
-    <p>Start an export to track its progress and play the finished timelapse here</p>
-  </div>
-{% elif not jobs and filtered %}
-  <div class="empty-state">
-    <strong>No exports match these filters</strong>
-    <p>Clear the filters to see every recent export</p>
+    {% if filtered %}
+      <strong>No exports match these filters</strong>
+      <p>Clear the filters to see every recent export</p>
+    {% else %}
+      <strong>No recent exports</strong>
+      <p>Start an export to track its progress and play the finished timelapse here</p>
+    {% endif %}
   </div>
 {% endif %}
 {% for job in jobs %}
   {% set file_size = job.display_file_size %}
+  {% set delete_url = '/actions/jobs/' ~ job.id %}
+  {% set description = (job | job_range) ~ ' · ' ~ (job.speed | replace('x', '×')) %}
   <article class="history-row status-{{ job.status }}" data-play-id="{{ job.id }}">
     <div class="row-thumb" aria-hidden="true">{{ icon('film', 20) }}{% if job.status == 'completed' %}<img src="/exports/{{ job.id }}/thumbnail" alt="" loading="lazy">{% endif %}</div>
     <div class="row-copy">
       <strong>{{ job.camera.name }}{% if job.daily %} <span class="badge">Daily</span>{% endif %}</strong>
-      <p class="job-range muted">{{ job | job_range }} · {{ job.speed | replace('x', '×') }}</p>
+      <p class="job-range muted">{{ description }}</p>
       {% if job.error and job.status != 'completed' %}<p class="job-error">{{ job.error }}</p>{% endif %}
       {% if file_size is not none %}<small class="job-file-size">{{ file_size | bytes }}</small>{% endif %}
     </div>
     <div class="row-actions">
       {% if job.status == 'completed' %}
-        {% include "partials/status_label.html" %}
-        <button
-          class="icon-button play-button"
-          type="button"
-          data-play-id="{{ job.id }}"
-          data-video-url="/exports/{{ job.id }}/play"
-          data-download-url="/exports/{{ job.id }}"
-          data-delete-url="/actions/jobs/{{ job.id }}"
-          data-title="{{ job.camera.name }}"
-          data-meta="{{ job | job_range }} · {{ job.speed | replace('x', '×') }}"
-          data-file="{{ job.output.name }}"
-          data-size="{{ file_size | bytes if file_size is not none else '' }}"
-          aria-label="Play {{ job.camera.name }} export"
-          title="Play"
-        >{{ icon('play', 18) }}</button>
+        <span class="status-label status-completed">{{ icon('circle-check') }} {{ job | job_status }}</span>
+        {{ play_export(job.id, '/exports/' ~ job.id, delete_url, job.camera.name, description, job.output.name, file_size, 'Play ' ~ job.camera.name ~ ' export') }}
+        {{ delete_export(delete_url, 'Delete ' ~ job.camera.name ~ ' export', 'Delete the ' ~ job.camera.name ~ ' export and its MP4? This cannot be undone.') }}
       {% else %}
         <button
           class="small-button"
@@ -47,60 +44,9 @@
           hx-swap="innerHTML"
           hx-disabled-elt="this"
         >{{ icon('rotate-ccw') }} Retry</button>
+        {{ delete_export(delete_url, 'Delete ' ~ job.camera.name ~ ' export', 'Delete the ' ~ job.camera.name ~ ' export? This cannot be undone.') }}
       {% endif %}
-      <button
-        class="icon-button danger"
-        type="button"
-        hx-delete="/actions/jobs/{{ job.id }}"
-        hx-confirm="Delete the {{ job.camera.name }} export{% if job.status == 'completed' %} and its MP4{% endif %}? This cannot be undone."
-        hx-target="#notifications"
-        hx-swap="innerHTML"
-        aria-label="Delete {{ job.camera.name }} export"
-        title="Delete"
-      >{{ icon('trash', 18) }}</button>
     </div>
   </article>
 {% endfor %}
-{% if unlisted_exports %}
-  <details class="older" id="older-exports">
-    <summary>{{ icon('archive', 20) }} <span>Older exports</span> <span class="muted">{{ unlisted_exports | length }}</span> {{ icon('chevron-right', 18) }}</summary>
-    <p class="muted small">Files in the export folder without job details.</p>
-    {% for file in unlisted_exports %}
-      <article class="history-row status-completed" data-play-id="file:{{ file.name }}">
-        <div class="row-thumb" aria-hidden="true">{{ icon('file-video', 20) }}</div>
-        <div class="row-copy">
-          <strong class="file-name">{{ file.name }}</strong>
-          <p class="muted">Saved {{ file.modified | datetime }}</p>
-          <small class="job-file-size">{{ file.size | bytes }}</small>
-        </div>
-        <div class="row-actions">
-          <button
-            class="icon-button play-button"
-            type="button"
-            data-play-id="file:{{ file.name }}"
-            data-video-url="/files/{{ file.name | urlencode }}/play"
-            data-download-url="/files/{{ file.name | urlencode }}"
-            data-delete-url="/actions/files/{{ file.name | urlencode }}"
-            data-title="Older export"
-            data-meta="Saved {{ file.modified | datetime }}"
-            data-file="{{ file.name }}"
-            data-size="{{ file.size | bytes }}"
-            aria-label="Play {{ file.name }}"
-            title="Play"
-          >{{ icon('play', 18) }}</button>
-          <button
-            class="icon-button danger"
-            type="button"
-            hx-delete="/actions/files/{{ file.name | urlencode }}"
-            hx-confirm="Delete {{ file.name }}? This cannot be undone."
-            hx-target="#notifications"
-            hx-swap="innerHTML"
-            aria-label="Delete {{ file.name }}"
-            title="Delete"
-          >{{ icon('trash', 18) }}</button>
-        </div>
-      </article>
-    {% endfor %}
-  </details>
-{% endif %}
 </div>

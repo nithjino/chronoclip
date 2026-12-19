@@ -1,4 +1,5 @@
 {% from "partials/icons.html" import icon %}
+{% from "partials/speed_options.html" import speed_options %}
 <form id="export-form" class="create-grid" data-sidebar="open" autocomplete="off">
   <div class="create-head">
     <h1 id="create-title" tabindex="-1">New export</h1>
@@ -125,14 +126,7 @@
 
     <fieldset class="settings-group">
       <legend>Playback speed</legend>
-      <div class="speed-row">
-        {% for speed in speeds %}
-          <label class="speed-option">
-            <input type="radio" name="speed" value="{{ speed }}" {% if speed == '600x' %}checked{% endif %}>
-            <span>{{ speed | replace('x', '×') }}</span>
-          </label>
-        {% endfor %}
-      </div>
+      {{ speed_options(speeds) }}
     </fieldset>
 
     <div class="settings-footer">

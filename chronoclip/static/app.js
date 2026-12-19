@@ -36,6 +36,8 @@
   let currentView = null;
   const staleLists = new Set();
   const videoPlayer = $("#export-video-player");
+  let interfaceReady = false;
+  let automationCamerasLoaded = false;
 
   function showView(requested, { focus }) {
     const name = requested in VIEWS ? requested : "create";
@@ -52,6 +54,7 @@
     if (previous === "exports") videoPlayer?.pause();
     if (previous === "create") setExpanded(false);
     for (const selector of Array.from(staleLists)) refreshList(selector);
+    if (interfaceReady && name === "automations" && !automationCamerasLoaded) refreshList("#automation-camera-picker");
     if (focus) $(`#${name}-title`)?.focus();
   }
 
@@ -91,6 +94,7 @@
     refreshActivity();
     refreshList("#jobs-list");
     refreshList("#automations-list");
+    if ($("#older-exports").open) refreshList("#older-exports-list");
   }
 
   const liveDot = $("#live-dot");
@@ -724,12 +728,33 @@
 
   // ---------- Exports: player ----------
   const jobsList = $("#jobs-list");
+  const olderExports = $("#older-exports");
+  const olderList = $("#older-exports-list");
   const filters = $("#history-filters");
   let selectedPlayId = null;
-  let olderOpen = false;
+  let archivePage = "1";
+
+  olderExports.addEventListener("toggle", () => {
+    if (olderExports.open) refreshList("#older-exports-list");
+    else staleLists.delete("#older-exports-list");
+  });
+
+  olderList.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-archive-page]");
+    if (!button) return;
+    archivePage = button.dataset.archivePage;
+    refreshList("#older-exports-list");
+  });
+
+  document.body.addEventListener("htmx:configRequest", (event) => {
+    if (event.detail.elt === jobsList && selectedPlayId?.startsWith("file:")) {
+      event.detail.parameters.selected_file = selectedPlayId.slice(5);
+    }
+    if (event.detail.elt === olderList) event.detail.parameters.page = archivePage;
+  });
 
   function markSelectedRow() {
-    for (const row of $$(".history-row", jobsList)) {
+    for (const row of $$(".history-row", $("#view-exports"))) {
       const selected = row.dataset.playId === selectedPlayId;
       row.classList.toggle("selected", selected);
       if (selected) row.setAttribute("aria-current", "true");
@@ -798,7 +823,7 @@
     const { question, verb, elt, issueRequest } = event.detail;
     if (!question) return;
     event.preventDefault();
-    const title = elt.closest("#jobs-list") ? "Delete export?" : "Are you sure?";
+    const title = elt.closest(".history-row") ? "Delete export?" : "Are you sure?";
     void askConfirm(question, { title, danger: verb === "delete" }).then((ok) => ok && issueRequest(true));
   });
 
@@ -873,9 +898,6 @@
     if (event.detail.target?.id === "camera-picker") {
       savedCameraSelection = new Set(selectedCameras().map((input) => input.value));
     }
-    if (event.detail.target?.id === "jobs-list") {
-      olderOpen = Boolean($("#older-exports", jobsList)?.open);
-    }
   });
 
   document.body.addEventListener("htmx:afterSwap", (event) => {
@@ -888,19 +910,26 @@
       updateSelection();
     }
     if (target?.id === "automation-camera-picker") {
+      automationCamerasLoaded = event.detail.xhr.status === 200;
       observeThumbnails(target);
       updateAutomationSummary();
     }
-    if (target?.id === "jobs-list") {
-      const older = $("#older-exports", target);
-      if (older) older.open = olderOpen;
+    // The server may have dropped a camera filter, so the Clear button follows the swapped options.
+    if (target === jobsList) updateFilterState();
+    if (target === jobsList && selectedPlayId) {
       const playable = JSON.parse($(".history", target)?.dataset.playable || "[]");
-      if (selectedPlayId && !playable.includes(selectedPlayId)) clearPlayer();
-      else if (selectedPlayId) {
-        const button = $$(".play-button", target).find((item) => item.dataset.playId === selectedPlayId);
-        if (button) selectExport(button, { autoplay: false });
-        markSelectedRow();
-      }
+      // A selection made after a request started may not have been checked by the server.
+      const checkedFile = event.detail.requestConfig.parameters.selected_file;
+      if ((!selectedPlayId.startsWith("file:") || checkedFile === selectedPlayId.slice(5)) &&
+          !playable.includes(selectedPlayId)) clearPlayer();
+    }
+    if (target === olderList && event.detail.requestConfig.parameters.page === archivePage) {
+      archivePage = $("[data-archive-current-page]", target)?.dataset.archiveCurrentPage ?? archivePage;
+    }
+    if ((target === jobsList || target === olderList) && selectedPlayId) {
+      const button = $$(".play-button", target).find((item) => item.dataset.playId === selectedPlayId);
+      if (button) selectExport(button, { autoplay: false });
+      else markSelectedRow();
     }
     if (target?.id === "activity") announceFinished(target);
     if (target === notifications) dismissLater($(".toast", target));
@@ -930,7 +959,9 @@
   showView(location.hash.slice(1), { focus: false });
 
   document.addEventListener("DOMContentLoaded", () => {
+    interfaceReady = true;
     for (const selector of Array.from(staleLists)) refreshList(selector);
+    if (currentView === "automations") refreshList("#automation-camera-picker");
     refreshList("#jobs-list");
     refreshList("#automations-list");
     connectEvents();

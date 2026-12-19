@@ -1,0 +1,37 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/export_actions.html" import play_export, delete_export %}
+<div data-archive-current-page="{{ page }}">
+{% if files %}
+  <p class="muted small">Files in the export folder without job details.</p>
+  {% for file in files %}
+    {% set url = '/files/' ~ (file.name | urlencode) %}
+    {% set delete_url = '/actions' ~ url %}
+    {% set saved = 'Saved ' ~ (file.modified | datetime) %}
+    <article class="history-row status-completed" data-play-id="file:{{ file.name }}">
+      <div class="row-thumb" aria-hidden="true">{{ icon('file-video', 20) }}</div>
+      <div class="row-copy">
+        <strong class="file-name">{{ file.name }}</strong>
+        <p class="muted">{{ saved }}</p>
+        <small class="job-file-size">{{ file.size | bytes }}</small>
+      </div>
+      <div class="row-actions">
+        {{ play_export('file:' ~ file.name, url, delete_url, 'Older export', saved, file.name, file.size, 'Play ' ~ file.name) }}
+        {{ delete_export(delete_url, 'Delete ' ~ file.name, 'Delete ' ~ file.name ~ '? This cannot be undone.') }}
+      </div>
+    </article>
+  {% endfor %}
+  {% if last_page > 1 %}
+    <nav class="row-actions" aria-label="Older export pages">
+      {% if page > 1 %}
+        <button class="small-button" type="button" data-archive-page="{{ page - 1 }}">Previous</button>
+      {% endif %}
+      <span class="muted">Page {{ page }} of {{ last_page }}</span>
+      {% if page < last_page %}
+        <button class="small-button" type="button" data-archive-page="{{ page + 1 }}">Next</button>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p class="muted small">No older exports.</p>
+{% endif %}
+</div>

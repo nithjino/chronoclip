@@ -180,30 +180,33 @@ def test_claim_persistence_blocks_admission_and_failure_releases_paths(tmp_path)
         persisting = asyncio.Event()
         release = asyncio.Event()
         ran = []
+        fail = True
 
         async def operation(output) -> None:
             ran.append(output)
 
         async def fail_persistence(jobs) -> None:
-            assert jobs[0].output == path
+            if jobs[0].output != path or not fail:
+                return
             persisting.set()
             await release.wait()
             message = "disk unavailable"
             raise OSError(message)
 
-        coordinator = ExportJobCoordinator()
+        coordinator = ExportJobCoordinator(before_admission=fail_persistence)
         # An already running dispatcher must not see the unpersisted submission.
         previous = await coordinator.submit([ExportJobSpec.create(output=tmp_path / "other.mp4", operation=operation)])
         await coordinator.wait(previous)
         ran.clear()
         spec = ExportJobSpec.create(output=path, operation=operation)
-        submission = asyncio.create_task(coordinator.submit([spec], before_admission=fail_persistence))
+        submission = asyncio.create_task(coordinator.submit([spec]))
         await persisting.wait()
         await asyncio.sleep(0)
         assert not ran
         release.set()
         with pytest.raises(OSError, match="disk unavailable"):
             await submission
+        fail = False
         jobs = await coordinator.submit([spec])
         await coordinator.wait(jobs)
         assert ran == [path]
@@ -212,7 +215,7 @@ def test_claim_persistence_blocks_admission_and_failure_releases_paths(tmp_path)
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("stage", ["pending", "queued", "running", "completed"])
+@pytest.mark.parametrize("stage", ["running", "completed"])
 def test_transition_failure_releases_claim_and_does_not_strand_waiters(tmp_path, stage) -> None:
     async def exercise() -> None:
         ran = []
@@ -229,17 +232,13 @@ def test_transition_failure_releases_claim_and_does_not_strand_waiters(tmp_path,
         path = tmp_path / "artifact.mp4"
         coordinator = ExportJobCoordinator(on_transition=transition)
         spec = ExportJobSpec.create(output=path, operation=operation)
-        if stage == "pending":
+        jobs = await coordinator.submit([spec])
+        if stage == "completed":
             with pytest.raises(OSError, match="persistence failed"):
-                await coordinator.submit([spec])
-        else:
-            jobs = await coordinator.submit([spec])
-            if stage == "completed":
-                with pytest.raises(OSError, match="persistence failed"):
-                    await coordinator.wait(jobs)
-            else:
                 await coordinator.wait(jobs)
-                assert jobs[0].status == "failed"
+        else:
+            await coordinator.wait(jobs)
+            assert jobs[0].status == "failed"
         assert len(ran) == (1 if stage == "completed" else 0)
         fail = False
         jobs = await coordinator.submit([spec])

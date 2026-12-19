@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
@@ -38,7 +39,7 @@ class ResolvedAutomation:
 
 
 ConnectionResolver = Callable[[DailyAutomation], Awaitable[ResolvedAutomation]]
-Exporter = Callable[[Config, CameraInfo, Path], Awaitable[None]]
+Exporter = Callable[[str, Config, CameraInfo, Path], Awaitable[None]]
 StorageCheck = Callable[[], Awaitable[str | None]]
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -49,6 +50,11 @@ def local_day_bounds(day: date, timezone: ZoneInfo | str) -> tuple[datetime, dat
     start = datetime.combine(day, time.min, tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
     return start, end
+
+
+def elapsed_time(start: datetime, end: datetime) -> timedelta:
+    """Measure a range in instants, including any offset changes."""
+    return end.astimezone(UTC) - start.astimezone(UTC)
 
 
 def latest_complete_local_day(now: datetime, timezone: str) -> date:
@@ -65,7 +71,7 @@ def seconds_until_next_local_day(now: datetime, timezone: str) -> float:
     """Return the delay until the next midnight in one timezone."""
     local_now = now.astimezone(ZoneInfo(timezone))
     next_midnight = local_day_bounds(local_now.date(), timezone)[1]
-    return max((next_midnight - local_now).total_seconds(), 1.0)
+    return max(elapsed_time(local_now, next_midnight).total_seconds(), 1.0)
 
 
 class DailyAutomationEngine:
@@ -92,39 +98,41 @@ class DailyAutomationEngine:
         self._now = now or (lambda: datetime.now(UTC))
         self._sleep = sleep
         self._jitter = jitter
+        self._admission_lock = asyncio.Lock()
 
-    async def run_due_once(self, selector: str) -> bool:
+    async def run_due_once(self, selector: str, *, wake: asyncio.Event | None = None) -> bool:
         """Process the oldest due day and return whether every artifact was produced."""
         automation = self.registry.resolve(selector)
         if automation.status != "active":
             return False
         if automation.next_day > latest_complete_local_day(self._now(), automation.timezone):
             return False
-        return await self._run_day(automation.id, automation.next_day, advance_day=True)
+        return await self._run_day(automation.id, automation.next_day, wake)
 
     async def remove(self, selector: str) -> None:
         """Forget an automation after its submitted work drains."""
-        automation = self.registry.begin_remove(selector)
-        active = [job for job in self.coordinator.jobs if job.spec.automation_id == automation.id]
+        async with self._admission_lock:
+            automation = self.registry.begin_remove(selector)
+            active = [job for job in self.coordinator.jobs if job.spec.automation_id == automation.id]
         await self.coordinator.wait(active)
         self.registry.delete(automation.id)
 
-    async def _run_day(self, automation_id: str, day: date, *, advance_day: bool) -> bool:  # noqa: PLR0911
+    async def _run_day(self, automation_id: str, day: date, wake: asyncio.Event | None) -> bool:  # noqa: PLR0911
         first_attempt = min(self.registry.resolve(automation_id).consecutive_failures + 1, BATCH_MAX_ATTEMPTS)
         for attempt in range(first_attempt, BATCH_MAX_ATTEMPTS + 1):
             retry_at = self.registry.resolve(automation_id).next_retry_at
-            if retry_at is not None:
-                await self._sleep(max((retry_at - self._now()).total_seconds(), 0.0))
-            if not self.registry.contains(automation_id):
+            if retry_at is not None and await self._retry_interrupted(retry_at, wake):
                 return False
-            automation = self.registry.resolve(automation_id)
-            if automation.status != "active":
+            automation = self.registry.get(automation_id)
+            if automation is None or automation.status != "active":
                 return False
             try:
                 jobs = await self._submit_day(automation, day)
             except RegistryError:
                 raise
             except ChronoclipError as exc:
+                if not self._is_current(automation):
+                    return False
                 error = f"Could not reach UniFi Protect: {exc}"
             else:
                 if jobs is None:
@@ -135,7 +143,7 @@ class DailyAutomationEngine:
                     return False
                 failures = [job for job in jobs if job.status != "completed" or not validate_mp4(job.output)]
                 if not failures:
-                    self.registry.record_success(automation_id, day, advance_day=advance_day)
+                    self.registry.record_success(automation_id, day)
                     return True
                 if any(job.status == "cancelled" for job in failures):
                     self.registry.pause(automation_id, "An export was cancelled. Resume to export this day again.")
@@ -160,12 +168,25 @@ class DailyAutomationEngine:
             )
         return False
 
+    async def _retry_interrupted(self, retry_at: datetime, wake: asyncio.Event | None) -> bool:
+        delay = max(elapsed_time(self._now(), retry_at).total_seconds(), 0.0)
+        if wake is None:
+            await self._sleep(delay)
+            return False
+        if wake.is_set():
+            return True
+        if delay:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), timeout=delay)
+                return True
+        return False
+
     async def _submit_day(  # noqa: PLR0911
         self, automation: DailyAutomation, day: date
     ) -> tuple[CoordinatorJob, ...] | None:
         """Submit every missing artifact, or pause and return None when review is needed."""
         resolved = await self._resolve_or_pause(automation)
-        if resolved is None:
+        if resolved is None or not self._is_current(automation):
             return None
         try:
             canonical_output_directory(automation.output_path)
@@ -186,26 +207,32 @@ class DailyAutomationEngine:
                     continue
                 self.registry.pause(automation.id, f"Invalid artifact collision requires review: {output}")
                 return None
+            job_id = f"batch:{automation.id}:{day.isoformat()}:{selected.id}"
             specs.append(
                 ExportJobSpec.create(
                     output=output,
-                    operation=partial(self._exporter, config, camera),
+                    operation=partial(self._exporter, job_id, config, camera),
                     automation_id=automation.id,
-                    job_id=f"batch:{automation.id}:{day.isoformat()}:{selected.id}",
+                    job_id=job_id,
                     config=config,
                     camera=camera,
                 )
             )
-        if specs and self._check_storage is not None:
-            problem = await self._check_storage()
+        problem = await self._check_storage() if specs and self._check_storage is not None else None
+        async with self._admission_lock:
+            if not self._is_current(automation):
+                return None
             if problem is not None:
                 self.registry.pause(automation.id, problem)
                 return None
-        try:
-            return await self.coordinator.submit(specs)
-        except OutputCollisionError as exc:
-            self.registry.pause(automation.id, f"Export Artifact collision requires review: {exc}")
-            return None
+            try:
+                return await self.coordinator.submit(specs)
+            except OutputCollisionError as exc:
+                self.registry.pause(automation.id, f"Export Artifact collision requires review: {exc}")
+                return None
+
+    def _is_current(self, automation: DailyAutomation) -> bool:
+        return self.registry.get(automation.id) is automation
 
     @staticmethod
     def _batch_config(connection: ConnectionSettings, automation: DailyAutomation, day: date) -> Config:
@@ -218,6 +245,8 @@ class DailyAutomationEngine:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            if not self._is_current(automation):
+                return None
             if isinstance(exc, ChronoclipError) and not isinstance(exc, RegistryError):
                 raise  # Protect is unreachable or busy: the caller retries it like a failed export
             self.registry.pause(

@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
 from chronoclip import ChronoclipError
 from chronoclip.automation_registry import AutomationCamera, AutomationRegistry
 from chronoclip.config import ConnectionSettings
@@ -53,7 +55,7 @@ def test_engine_retries_only_missing_camera_and_advances_after_all_artifacts_val
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), cameras)
 
-        async def export(_config, camera, path) -> None:
+        async def export(_job_id: str, _config, camera, path) -> None:
             attempts[camera.id] += 1
             if camera.id == "camera-2" and attempts[camera.id] == 1:
                 raise OSError("temporary failure")
@@ -107,7 +109,7 @@ def test_unreachable_console_is_retried_like_a_failed_export(tmp_path) -> None:
                 raise ChronoclipError("console is rebooting")
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, path) -> None:
+        async def export(_job_id: str, _config, _camera, path) -> None:
             path.write_bytes(_valid_mp4())
 
         async def sleep(delay: float) -> None:
@@ -154,7 +156,7 @@ def test_invalid_mp4_failure_names_the_cause_not_the_job_status(tmp_path) -> Non
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, path) -> None:
+        async def export(_job_id: str, _config, _camera, path) -> None:
             nonlocal exports
             exports += 1
             path.write_bytes(b"not an mp4" if exports == 1 else _valid_mp4())
@@ -199,7 +201,7 @@ def test_missing_camera_pauses_without_consuming_an_attempt(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), ())
 
-        async def export(_config, _camera, _path) -> None:
+        async def export(_job_id: str, _config, _camera, _path) -> None:
             raise AssertionError("missing cameras must pause before export")
 
         coordinator = ExportJobCoordinator()
@@ -240,7 +242,7 @@ def test_stop_before_batch_submission_starts_no_work(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, _path) -> None:
+        async def export(_job_id: str, _config, _camera, _path) -> None:
             nonlocal exports
             exports += 1
 
@@ -254,6 +256,57 @@ def test_stop_before_batch_submission_starts_no_work(tmp_path) -> None:
 
         assert not await engine.run_due_once(automation.id)
         assert exports == 0
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("blocked_check", ["cameras", "storage"])
+def test_stop_during_batch_preparation_starts_no_work(tmp_path, blocked_check: str) -> None:
+    async def exercise() -> None:
+        now = datetime(2026, 8, 23, 12, tzinfo=UTC)
+        camera = CameraInfo("camera-1", "Front", None, None)
+        registry = AutomationRegistry(tmp_path / "automations.json")
+        automation = registry.add(
+            name="Home",
+            cameras=(AutomationCamera(camera.id, camera.name),),
+            speed="600x",
+            output_directory=tmp_path,
+            timezone="UTC",
+            now=now,
+        )
+        checking = asyncio.Event()
+        release = asyncio.Event()
+
+        async def resolve(_automation):
+            if blocked_check == "cameras":
+                checking.set()
+                await release.wait()
+            return ResolvedAutomation(_connection(), (camera,))
+
+        async def check_storage() -> None:
+            if blocked_check == "storage":
+                checking.set()
+                await release.wait()
+
+        async def export(_job_id: str, _config, _camera, path) -> None:
+            path.write_bytes(_valid_mp4())
+
+        engine = DailyAutomationEngine(
+            registry,
+            ExportJobCoordinator(),
+            resolve_connection=resolve,
+            exporter=export,
+            check_storage=check_storage,
+            now=lambda: now,
+        )
+        batch = asyncio.create_task(engine.run_due_once(automation.id))
+        await asyncio.wait_for(checking.wait(), 2)
+        registry.stop(automation.id)
+        release.set()
+
+        assert not await batch
+        assert registry.resolve(automation.id).last_completed_day is None
+        assert not list(tmp_path.glob("*.mp4"))
 
     asyncio.run(exercise())
 
@@ -281,7 +334,7 @@ def test_interrupted_day_reruns_only_the_missing_artifact(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), cameras)
 
-        async def export(_config, camera, path) -> None:
+        async def export(_job_id: str, _config, camera, path) -> None:
             exported.append(camera.id)
             path.write_bytes(_valid_mp4())
 
@@ -323,7 +376,7 @@ def test_restart_honours_the_saved_retry_time_and_attempt_count(tmp_path) -> Non
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, _path) -> None:
+        async def export(_job_id: str, _config, _camera, _path) -> None:
             raise OSError("still down")
 
         restarted = AutomationRegistry(registry.path)
@@ -359,7 +412,7 @@ def test_stored_policy_controls_speed_and_dst_day_length(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(config, _camera, path) -> None:
+        async def export(_job_id: str, config, _camera, path) -> None:
             exports.append((config, path))
             assert config.speed == "120x"
             assert "120x" in path.name
@@ -417,7 +470,7 @@ def test_manual_claim_safety_pauses_daily_batch_without_running_it(tmp_path) -> 
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, _output) -> None:
+        async def export(_job_id: str, _config, _camera, _output) -> None:
             raise AssertionError("a collided Daily Automation must not launch")
 
         manual_jobs = await coordinator.submit([ExportJobSpec.create(output=path, operation=manual)])
@@ -456,7 +509,7 @@ def test_engine_pauses_before_exporting_when_storage_is_full(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, path) -> None:
+        async def export(_job_id: str, _config, _camera, path) -> None:
             path.write_bytes(_valid_mp4())
 
         async def check_storage() -> str | None:
@@ -507,7 +560,7 @@ def test_cancelled_export_pauses_instead_of_retrying(tmp_path) -> None:
         async def resolve(_automation):
             return ResolvedAutomation(_connection(), (camera,))
 
-        async def export(_config, _camera, _path) -> None:
+        async def export(_job_id: str, _config, _camera, _path) -> None:
             nonlocal calls
             calls += 1
             started.set()
