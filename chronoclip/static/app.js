@@ -6,16 +6,34 @@
   const VIEWS = { create: "Create", exports: "Exports", automations: "Daily Automations" };
   const LOGIN_URL = "/login?next=%2F";
 
+  // The server's wall clock, so a page left open for days does not keep using the day it was loaded.
+  const serverNow = () => new Date().toLocaleString("sv-SE", { timeZone: document.body.dataset.timezone });
+
   document.body.addEventListener("htmx:beforeSwap", (event) => {
-    const status = event.detail.xhr.status;
-    if (status >= 400 && status < 600 && event.detail.xhr.responseText) {
-      event.detail.shouldSwap = true;
+    const { xhr, target } = event.detail;
+    if (xhr.status >= 400) {
+      // Show only Chronoclip's own error partials; a proxy's error page must not replace a list.
+      event.detail.shouldSwap = /^\s*<div class="(toast|inline-error)/.test(xhr.responseText);
+      if (!event.detail.shouldSwap && (serverConnected || target === notifications)) {
+        const plain = xhr.getResponseHeader("Content-Type")?.startsWith("text/plain");
+        toast("error", (plain && xhr.responseText) || "The server could not complete the request. Try again.");
+      }
+    } else if (confirmDialog.open && target.matches("#jobs-list, #automations-list, #older-exports-list")) {
+      // Swapping now would remove the button being confirmed, and htmx ignores removed elements.
+      event.detail.shouldSwap = false;
+      staleLists.add(`#${target.id}`);
+    } else if (target.id === "activity" && $("#activity a:active, #queue-list button:active")) {
+      // Replacing a pressed button would lose the click.
+      event.detail.shouldSwap = false;
+      refreshActivity();
     }
+  });
+  document.body.addEventListener("htmx:sendError", (event) => {
+    if (event.detail.target === notifications) toast("error", "Could not reach the server. Try again.");
   });
 
   // ---------- Notifications ----------
   const notifications = $("#notifications");
-  const announcer = $("#announcer");
 
   // Success toasts clear themselves so they never keep covering controls; errors stay until dismissed.
   function dismissLater(element) {
@@ -28,7 +46,9 @@
     element.classList.add(`toast-${kind}`);
     $(kind === "error" ? ".icon-check" : ".icon-circle-alert", element).remove();
     $("p", element).textContent = text;
-    notifications.replaceChildren(element);
+    // A success must not hide an error that has not been dismissed.
+    for (const old of $$(kind === "error" ? ".toast" : ".toast-success", notifications)) old.remove();
+    notifications.append(element);
     dismissLater(element);
   }
 
@@ -53,12 +73,16 @@
     document.title = `${VIEWS[name]} · Chronoclip`;
     if (previous === "exports") videoPlayer?.pause();
     if (previous === "create") setExpanded(false);
-    for (const selector of Array.from(staleLists)) refreshList(selector);
+    refreshStaleLists();
     if (interfaceReady && name === "automations" && !automationCamerasLoaded) refreshList("#automation-camera-picker");
     if (focus) $(`#${name}-title`)?.focus();
   }
 
-  window.addEventListener("hashchange", () => showView(location.hash.slice(1), { focus: true }));
+  window.addEventListener("hashchange", () => {
+    // Other fragments, such as the skip link's #main, stay on the current view.
+    const name = location.hash.slice(1) || "create";
+    if (name in VIEWS) showView(name, { focus: true });
+  });
 
   // ---------- Live updates ----------
   // Lists refresh only while visible; hidden ones are marked stale and load when shown.
@@ -71,6 +95,10 @@
     }
     staleLists.delete(selector);
     window.htmx.trigger(element, "refresh");
+  }
+
+  function refreshStaleLists() {
+    for (const selector of Array.from(staleLists)) refreshList(selector);
   }
 
   let activityTimer = null;
@@ -110,14 +138,17 @@
     if (liveLabel) liveLabel.textContent = storageLow ? "Low disk space" : "Server connected";
   }
 
+  let events = null;
   function connectEvents() {
-    const events = new EventSource("/api/events");
+    events = new EventSource("/api/events");
     events.addEventListener("open", () => {
       serverConnected = true;
       renderConnectedState();
     });
     events.addEventListener("state", refreshAll);
-    events.addEventListener("progress", refreshActivity);
+    events.addEventListener("progress", () => {
+      if (!document.hidden) refreshActivity();
+    });
     events.addEventListener("error", () => {
       serverConnected = false;
       liveDot?.classList.remove("online", "storage-low");
@@ -126,9 +157,16 @@
     });
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshActivity();
+  });
+
   // Polling fallback while the event stream is down.
   setInterval(() => {
-    if (!serverConnected) refreshAll();
+    if (serverConnected) return;
+    // Browsers retry dropped connections, but give up after an HTTP error such as a proxy's 502.
+    if (events?.readyState === EventSource.CLOSED) connectEvents();
+    refreshAll();
   }, 10000);
 
   const seenFinished = new Set();
@@ -138,9 +176,7 @@
       const id = item.dataset.finishedId;
       if (seenFinished.has(id)) continue;
       seenFinished.add(id);
-      if (!activityLoaded) continue;
-      announcer.textContent = item.textContent;
-      toast(item.dataset.kind, item.textContent);
+      if (activityLoaded) toast(item.dataset.kind, item.textContent);
     }
     activityLoaded = true;
   }
@@ -252,8 +288,7 @@
       }
       thumbnailsActive += 1;
       thumbnailUrls.set(cameraId, "");
-      const timestamp = document.body.dataset.now;
-      checkedFetch(`/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(timestamp)}`)
+      checkedFetch(`/api/thumbnails/${encodeURIComponent(cameraId)}?timestamp=${encodeURIComponent(serverNow())}`)
         .then((response) => (response.ok ? response.blob() : null))
         .then((blob) => {
           if (blob) thumbnailUrls.set(cameraId, URL.createObjectURL(blob));
@@ -290,6 +325,12 @@
   const endTime = $("#end-time");
   const startValue = $("#start-value");
   const endValue = $("#end-value");
+
+  document.addEventListener("focusin", (event) => {
+    if (event.target.matches('#export-form input[type="date"], #history-filters input[type="date"]')) {
+      event.target.max = serverNow().slice(0, 10);
+    }
+  });
 
   function rangeMode() {
     return $('input[name="range_mode"]:checked', form)?.value;
@@ -401,6 +442,7 @@
     startTime.value = minutesToTime(startMinutes);
     endDate.value = endMinutes === 1440 ? addDays(day, 1) : day;
     endTime.value = minutesToTime(endMinutes % 1440);
+    startValue.dataset.edited = "true";
     syncExactValues();
     renderRuler(startMinutes, endMinutes);
     markFramesDirty(event.target === rulerStart ? ["start"] : ["end"]);
@@ -809,6 +851,7 @@
 
   // Styled replacement for window.confirm, used by hx-confirm and the player's delete button.
   const confirmDialog = $("#confirm-dialog");
+  confirmDialog.addEventListener("close", refreshStaleLists);
   function askConfirm(message, { title = "Are you sure?", danger = false } = {}) {
     $("#confirm-title").textContent = title;
     $("#confirm-message").textContent = message;
@@ -887,25 +930,23 @@
   });
 
   $("#server-info-button")?.addEventListener("click", () => $("#server-info-dialog").showModal());
-  for (const dialog of $$("dialog")) {
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  }
 
-  let savedCameraSelection = null;
+  // Keep cameras that are still available selected after a refresh, even if one refresh fails in between.
+  const savedCameraSelections = new Map();
   document.body.addEventListener("htmx:beforeSwap", (event) => {
-    if (event.detail.target?.id === "camera-picker") {
-      savedCameraSelection = new Set(selectedCameras().map((input) => input.value));
+    const { target } = event.detail;
+    const inputs = target.matches("#camera-picker, #automation-camera-picker") ? cameraInputs(target) : [];
+    if (inputs.length) {
+      savedCameraSelections.set(target, new Set(inputs.filter((input) => input.checked).map((input) => input.value)));
     }
   });
 
   document.body.addEventListener("htmx:afterSwap", (event) => {
     const target = event.detail.target;
+    const savedCameras = savedCameraSelections.get(target);
+    if (savedCameras) for (const input of cameraInputs(target)) input.checked = savedCameras.has(input.value);
     if (target?.id === "camera-picker") {
-      // Keep cameras that are still available selected after a refresh.
-      for (const input of cameraInputs()) input.checked = savedCameraSelection?.has(input.value) ?? false;
-      savedCameraSelection = null;
+      automationCamerasLoaded = false;
       observeThumbnails(target);
       updateSelection();
     }

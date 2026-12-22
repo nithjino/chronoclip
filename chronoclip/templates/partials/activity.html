@@ -2,7 +2,7 @@
 {% set lead = active[0] if active else none %}
 <div>
   {% for job in finished %}
-    <span hidden data-finished-id="{{ job.id }}" data-kind="{{ 'success' if job.status == 'completed' else 'error' }}">{{ job.camera.name }} export {{ 'is ready' if job.status == 'completed' else ('was cancelled' if job.status == 'cancelled' else 'failed') }}.</span>
+    <span hidden data-finished-id="{{ job.id }}" data-kind="{{ 'success' if job.status == 'completed' else 'error' }}">{{ job.camera.name }} export {{ 'is ready' if job.status == 'completed' else 'failed' }}.</span>
   {% endfor %}
   {% if lead %}
     <div class="strip">

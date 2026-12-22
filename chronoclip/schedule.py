@@ -202,6 +202,8 @@ class DailyAutomationEngine:
                 self._pause_missing_camera(automation, selected)
                 return None
             output = daily_output_path(config, camera, automation.output_path)
+            # A manual export may already be making this file.
+            await self.coordinator.wait(job for job in self.coordinator.jobs if job.output == output)
             if output.exists():
                 if validate_mp4(output):
                     continue

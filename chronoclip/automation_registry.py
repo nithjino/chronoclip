@@ -136,7 +136,7 @@ class AutomationRegistry:
         self._automations: dict[str, DailyAutomation] = {}
 
     def load(self) -> None:
-        """Load and validate the registry, quarantining an unreadable file."""
+        """Load and validate the registry, quarantining an invalid file."""
         if self.path.parent.exists():
             for leftover in self.path.parent.glob(f".{self.path.name}.*.tmp"):
                 with suppress(OSError):
@@ -145,8 +145,13 @@ class AutomationRegistry:
             self._automations = {}
             return
         try:
-            self._automations = _decode_state(json.loads(self.path.read_text(encoding="utf-8")))
-        except (OSError, KeyError, TypeError, ValueError, AttributeError, RegistryError) as exc:
+            content = self.path.read_bytes()
+        except OSError as exc:
+            message = f"could not read automation registry {self.path}: {exc}"
+            raise RegistryError(message) from exc
+        try:
+            self._automations = _decode_state(json.loads(content))
+        except (KeyError, TypeError, ValueError, AttributeError, RegistryError) as exc:
             quarantined = self._quarantine_invalid()
             message = f"automation registry was invalid and moved to {quarantined}: {exc}"
             raise RegistryError(message) from exc

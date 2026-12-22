@@ -473,16 +473,22 @@ def test_manual_claim_safety_pauses_daily_batch_without_running_it(tmp_path) -> 
         async def export(_job_id: str, _config, _camera, _output) -> None:
             raise AssertionError("a collided Daily Automation must not launch")
 
-        manual_jobs = await coordinator.submit([ExportJobSpec.create(output=path, operation=manual)])
+        async def claim_during_check() -> None:
+            await coordinator.submit([ExportJobSpec.create(output=path, operation=manual)])
+
         engine = DailyAutomationEngine(
-            registry, coordinator, resolve_connection=resolve, exporter=export, now=lambda: now
+            registry,
+            coordinator,
+            resolve_connection=resolve,
+            exporter=export,
+            check_storage=claim_during_check,
+            now=lambda: now,
         )
         assert not await engine.run_due_once(automation.id)
         paused = registry.resolve(automation.id)
         assert paused.status == "paused"
         assert paused.next_day == automation.next_day
-        assert len(coordinator.jobs) == 1
-        assert not manual_jobs[0].terminal
+        assert [job.spec.automation_id for job in coordinator.jobs] == [None]
         await coordinator.close()
 
     asyncio.run(exercise())
@@ -580,5 +586,58 @@ def test_cancelled_export_pauses_instead_of_retrying(tmp_path) -> None:
         assert "cancelled" in (paused.last_error or "")
         assert paused.next_day == date(2026, 8, 22)
         assert calls == 1
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("manual_succeeds", [True, False])
+def test_running_manual_export_of_the_same_day_is_waited_for(tmp_path, manual_succeeds: bool) -> None:  # noqa: FBT001
+    async def exercise() -> None:
+        output = tmp_path / "exports"
+        output.mkdir()
+        now = datetime(2026, 8, 23, 12, tzinfo=UTC)
+        camera = CameraInfo("camera-1", "Front", None, None)
+        registry = AutomationRegistry(tmp_path / "automations.json")
+        registry.load()
+        automation = registry.add(
+            name="Home",
+            cameras=(AutomationCamera(camera.id, camera.name),),
+            speed="600x",
+            output_directory=output,
+            timezone="UTC",
+            now=now,
+            next_day=date(2026, 8, 22),
+        )
+        release = asyncio.Event()
+        exports = 0
+
+        async def manual(path) -> None:
+            await release.wait()
+            if not manual_succeeds:
+                raise ChronoclipError("manual export failed")
+            path.write_bytes(_valid_mp4())
+
+        async def resolve(_automation):
+            return ResolvedAutomation(_connection(), (camera,))
+
+        async def export(_job_id: str, _config, _camera, path) -> None:
+            nonlocal exports
+            exports += 1
+            path.write_bytes(_valid_mp4())
+
+        coordinator = ExportJobCoordinator()
+        engine = DailyAutomationEngine(registry, coordinator, resolve_connection=resolve, exporter=export)
+        config = engine._batch_config(_connection(), automation, automation.next_day)
+        path = daily_output_path(config, camera, automation.output_path)
+        await coordinator.submit([ExportJobSpec.create(output=path, operation=manual)])
+        run = asyncio.create_task(engine.run_due_once(automation.id))
+        await asyncio.sleep(0.01)
+        assert not run.done()
+        assert exports == 0
+        release.set()
+
+        assert await run
+        assert exports == (0 if manual_succeeds else 1)
+        assert registry.resolve(automation.id).status == "active"
 
     asyncio.run(exercise())

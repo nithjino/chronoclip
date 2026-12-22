@@ -348,7 +348,9 @@ def _parse_export_range(form: ImmutableMultiDict[str, Any], settings: WebSetting
             message = "Export date must be a valid calendar date."
             raise ValueError(message) from exc
         start, end = settings.day_bounds(selected_day)
-        return start, end, True
+        now = settings.now().replace(microsecond=0)
+        # A day still in progress must not take the filename a Daily Automation later checks for the whole day.
+        return start, min(end, now), end <= now
     if mode != "exact":
         message = "Choose a full day or an exact time range."
         raise ValueError(message)
@@ -550,8 +552,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             return response
         username = str(form.get("username", ""))
         password = str(form.get("password", ""))
-        username_valid = secrets.compare_digest(username, configured_settings.web_username)
-        password_valid = secrets.compare_digest(password, configured_settings.web_password)
+        username_valid = secrets.compare_digest(username.encode(), configured_settings.web_username.encode())
+        password_valid = secrets.compare_digest(password.encode(), configured_settings.web_password.encode())
         valid = username_valid and password_valid
         if not valid:
             login_throttle.failed(client)
@@ -593,7 +595,6 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
                 "timezone_name": configured_settings.timezone_name,
                 "yesterday": (now.date() - timedelta(days=1)).isoformat(),
                 "today": now.date().isoformat(),
-                "now_local": now.strftime("%Y-%m-%dT%H:%M"),
                 "authentication_enabled": configured_settings.web_password is not None,
                 "web_username": configured_settings.web_username,
             },
@@ -690,7 +691,12 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         active = [job for job in ordered if not job.terminal]
         active.sort(key=lambda job: job.status != "running")
         cutoff = configured_settings.now() - timedelta(seconds=RECENTLY_FINISHED_SECONDS)
-        finished = [job for job in ordered if job.terminal and job.finished_at and job.finished_at >= cutoff]
+        # Whoever cancelled an export already got a confirmation, so only results are announced.
+        finished = [
+            job
+            for job in ordered
+            if job.status in {"completed", "failed"} and job.finished_at and job.finished_at >= cutoff
+        ]
         return templates.TemplateResponse(
             request=request,
             name="partials/activity.html",
@@ -878,7 +884,9 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
                     await asyncio.wait_for(shutdown_requested.wait(), timeout=0.5)
                 idle_ticks += 1
 
-        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        # nginx buffers responses by default, which would hold live updates back.
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
     def export_file(job_id: str, *, attachment: bool) -> Response:
         job = web_state.jobs.get(job_id)

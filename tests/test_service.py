@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import pytest
+from aiohttp import ClientPayloadError
 from uiprotect.exceptions import NotAuthorized
 
 from chronoclip import ChronoclipError, OperationTimeoutError, service
@@ -147,3 +148,14 @@ def test_camera_discovery_timeout_covers_the_complete_operation(
 
     with pytest.raises(OperationTimeoutError, match="configured 1-second operation timeout"):
         asyncio.run(service.list_available_cameras(clients, config))
+
+
+@pytest.mark.parametrize("error", [ClientPayloadError("connection cut"), TimeoutError()])
+def test_camera_list_cut_off_mid_response_is_a_protect_failure(error: Exception) -> None:
+    class CutOffClient(_FakeClient):
+        async def get_cameras_public(self) -> None:
+            raise error
+
+    clients = cast("ProtectClients", _FakeClients(CutOffClient()))
+    with pytest.raises(ChronoclipError, match="Could not load cameras"):
+        asyncio.run(service.list_available_cameras(clients, _config()))

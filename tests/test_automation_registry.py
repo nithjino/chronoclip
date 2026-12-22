@@ -76,6 +76,16 @@ def test_invalid_registry_is_quarantined(tmp_path) -> None:
     assert len(list(tmp_path.glob("automations.invalid-*.json"))) == 1
 
 
+def test_registry_that_cannot_be_read_is_left_in_place(tmp_path) -> None:
+    path = tmp_path / "automations.json"
+    path.mkdir()
+
+    with pytest.raises(RegistryError, match="could not read"):
+        AutomationRegistry(path).load()
+
+    assert list(tmp_path.iterdir()) == [path]
+
+
 @pytest.fixture
 def registry_with_automation(tmp_path):
     registry = AutomationRegistry(tmp_path / "automations.json")

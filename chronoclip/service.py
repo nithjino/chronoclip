@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from aiohttp import ClientTimeout
+from aiohttp import ClientError, ClientTimeout
 from uiprotect.exceptions import UnifiProtectError
 
 from chronoclip import ChronoclipError, OperationTimeoutError
@@ -56,8 +56,8 @@ async def list_available_cameras(clients: ProtectClients, config: ConnectionSett
     try:
         async with _operation_timeout(config.request_timeout_seconds, "Camera discovery"):
             return await load_cameras(client)
-    except UnifiProtectError as exc:
-        message = f"Could not load cameras from UniFi Protect: {exc}"
+    except (UnifiProtectError, ClientError, TimeoutError) as exc:  # uiprotect leaks errors raised mid-response
+        message = f"Could not load cameras from UniFi Protect: {str(exc) or type(exc).__name__}"
         raise ChronoclipError(message) from exc
 
 
