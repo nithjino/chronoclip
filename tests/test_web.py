@@ -1618,6 +1618,7 @@ def test_activity_shows_active_jobs_count_and_recent_results(tmp_path: Path) -> 
     _stored_job(state, "queued001", "queued", error="Protect is rate limiting requests.")
     _stored_job(state, "done00001", "completed", finished_at=state.settings.now())
     _stored_job(state, "old000001", "failed", finished_at=state.settings.now() - timedelta(hours=1))
+    _stored_job(state, "stopped01", "cancelled", finished_at=state.settings.now())
 
     with _client(app) as client:
         activity = client.get("/partials/activity").text
@@ -1628,7 +1629,35 @@ def test_activity_shows_active_jobs_count_and_recent_results(tmp_path: Path) -> 
     assert "Queued — rate limited" in activity
     assert 'data-finished-id="done00001"' in activity
     assert 'data-finished-id="old000001"' not in activity
+    assert 'data-finished-id="stopped01"' not in activity
     assert "/actions/jobs/running01/cancel" in activity
+
+
+def test_removing_an_automation_is_announced_before_its_export_drains(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def export(_config: Config, _camera: CameraInfo, output: Path, _progress: object) -> None:
+            started.set()
+            await release.wait()
+            output.write_bytes(b"video")  # noqa: ASYNC240 - synchronous test double
+
+        settings = _settings(tmp_path)
+        state = WebState(settings, camera_loader=_cameras, thumbnail_loader=_thumbnail, exporter=export)
+        await state.start()
+        automation = await state.create_automation("Front", ["camera-1"], "600x")
+        await asyncio.wait_for(started.wait(), 5)
+        version = state.list_version
+        removal = asyncio.create_task(state.remove_automation(automation.id))
+        await asyncio.sleep(0)
+        assert state.automations[automation.id].status == "removing"
+        assert state.list_version > version
+        release.set()
+        await asyncio.wait_for(removal, 5)
+        assert automation.id not in state.automations
+        await state.close()
+
+    asyncio.run(scenario())
 
 
 def test_idle_activity_hides_the_strip_and_count(tmp_path: Path) -> None:
@@ -1794,3 +1823,69 @@ def test_concurrent_requests_share_one_export_thumbnail_fetch(tmp_path: Path) ->
         await state.close()
 
     asyncio.run(exercise())
+
+
+def test_full_day_export_of_today_stops_now_and_leaves_the_daily_filename_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 7, 20, 14, 35, 10, 500, tzinfo=UTC)
+    monkeypatch.setattr(WebSettings, "now", lambda _self: now)
+    app, state = _app(tmp_path)
+    form = {"range_mode": "full-day", "speed": "600x", "camera_ids": "camera-1"}
+
+    with _client(app) as client:
+        assert client.post("/actions/export", data={**form, "day": "2026-07-20"}).status_code == 200
+        assert client.post("/actions/export", data={**form, "day": "2026-07-19"}).status_code == 200
+        today, yesterday = state.jobs.values()
+
+    assert (today.end, today.full_day) == (now.replace(microsecond=0), False)
+    assert "_14_35_10_" in today.output.name
+    assert (yesterday.end, yesterday.full_day) == (datetime(2026, 7, 20, tzinfo=UTC), True)
+
+
+def test_login_accepts_a_password_with_non_ascii_characters(tmp_path: Path) -> None:
+    app, _state = _app(tmp_path, web_password="pässword")  # noqa: S106 - test credential
+
+    with _client(app) as client:
+        rejected = client.post("/login", data={"username": "viewer", "password": "passwörd"})
+        accepted = client.post("/login", data={"username": "viewer", "password": "pässword"}, follow_redirects=False)
+
+    assert rejected.status_code == 401
+    assert accepted.status_code == 303
+
+
+def test_exporting_again_after_the_video_was_moved_replaces_the_old_job(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        state = WebState(_settings(tmp_path), camera_loader=_cameras, exporter=_export)
+        await state.start()
+        start, end = state.settings.day_bounds(date(2026, 7, 20))
+        old = (await state.create_jobs(["camera-1"], start, end, "600x"))[0]
+        await state_finished(state)
+        old.output.unlink()
+        new = (await state.create_jobs(["camera-1"], start, end, "600x"))[0]
+        await state_finished(state)
+
+        assert list(state.jobs) == [new.id]
+        assert new.output == old.output
+        assert new.output.is_file()
+        await state.close()
+
+    asyncio.run(exercise())
+
+
+def test_storage_check_ignores_a_file_that_disappears(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = WebState(_settings(tmp_path), camera_loader=_cameras)
+    output = state.settings.output_dir
+    output.mkdir(parents=True)
+    (output / "kept.mp4").write_bytes(b"12345")
+    (output / ".export.part").write_bytes(b"1")
+    is_file = type(output).is_file
+
+    def vanish(path: Path) -> bool:
+        found = is_file(path)
+        if path.suffix == ".part":
+            path.unlink()
+        return found
+
+    monkeypatch.setattr(type(output), "is_file", vanish)
+    assert state._output_storage_bytes() == 5

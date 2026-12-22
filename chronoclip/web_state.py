@@ -628,6 +628,9 @@ class WebState:
 
     async def remove_automation(self, automation_id: str) -> None:
         """Remove an automation after its submitted batch drains."""
+        # Announce "removing" first: the current export can take hours to drain.
+        self._automation_registry.begin_remove(automation_id)
+        self._changed()
         await self._automation_engine.remove(automation_id)
         task = self._automation_tasks.pop(automation_id, None)
         self._automation_wakes.pop(automation_id, None)
@@ -654,7 +657,13 @@ class WebState:
         async with self._job_mutation_lock:
             if claimed[0].spec.automation_id is None:
                 await self._ensure_export_capacity(len(claimed))
-            jobs = dict(self.jobs)
+            # A claimed path is free, so a completed job there lost its MP4; deleting it later would remove the new file
+            claimed_names = {runtime.output.name for runtime in claimed}
+            jobs = {
+                job.id: job
+                for job in self.jobs.values()
+                if job.status != "completed" or job.output.name not in claimed_names
+            }
             for runtime in claimed:
                 spec = runtime.spec
                 if spec.config is None or spec.camera is None:
@@ -780,11 +789,16 @@ class WebState:
         return None
 
     def _output_storage_bytes(self) -> int:
+        total = 0
         try:
-            return sum(path.stat().st_size for path in self.settings.output_dir.rglob("*") if path.is_file())
+            for path in self.settings.output_dir.rglob("*"):
+                with suppress(FileNotFoundError):  # a finishing export renames its temporary file
+                    if path.is_file():
+                        total += path.stat().st_size
         except OSError as exc:
             message = f"Could not measure export storage usage: {exc}"
             raise WebCapacityError(message) from exc
+        return total
 
     def _export_paths(self) -> list[Path]:
         """List finished videos, skipping dotfiles such as macOS ._ metadata."""

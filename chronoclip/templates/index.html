@@ -15,7 +15,7 @@
     <script src="{{ url_for('static', path='/htmx.min.js') }}" defer></script>
     <script src="{{ url_for('static', path='/app.js') }}?v={{ app_js_version }}" defer></script>
   </head>
-  <body data-view="create" data-now="{{ now_local }}">
+  <body data-view="create" data-timezone="{{ timezone_name }}">
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="app">
       <header class="topbar">
@@ -61,8 +61,7 @@
       <div id="activity" class="activity" hx-get="/partials/activity" hx-trigger="load, refresh" hx-swap="innerHTML"></div>
     </div>
 
-    <div id="notifications" class="notifications" aria-live="polite" aria-atomic="true"></div>
-    <div id="announcer" class="sr-only" aria-live="polite"></div>
+    <div id="notifications" class="notifications" aria-live="polite"></div>
     <div id="toast-template" hidden>
       <div class="toast" role="status">
         {{ icon('check') }}{{ icon('circle-alert') }}
@@ -71,7 +70,7 @@
       </div>
     </div>
 
-    <dialog class="dialog" id="server-info-dialog" aria-labelledby="server-info-title">
+    <dialog class="dialog" id="server-info-dialog" closedby="any" aria-labelledby="server-info-title">
       <div class="dialog-heading">
         <h2 id="server-info-title">Server information</h2>
         <form method="dialog">
@@ -84,7 +83,7 @@
       <p class="disclaimer">{{ icon('lock-keyhole') }} Chronoclip runs locally. Protect credentials stay on this server. Independent project, not affiliated with or endorsed by Ubiquiti.</p>
     </dialog>
 
-    <dialog class="dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <dialog class="dialog confirm-dialog" id="confirm-dialog" closedby="any" aria-labelledby="confirm-title" aria-describedby="confirm-message">
       <form method="dialog">
         <h2 id="confirm-title">Are you sure?</h2>
         <p class="muted" id="confirm-message"></p>
@@ -95,7 +94,7 @@
       </form>
     </dialog>
 
-    <dialog class="dialog" id="automation-edit-dialog" aria-labelledby="automation-edit-title">
+    <dialog class="dialog" id="automation-edit-dialog" closedby="any" aria-labelledby="automation-edit-title">
       <div id="automation-edit-content"></div>
     </dialog>
   </body>
