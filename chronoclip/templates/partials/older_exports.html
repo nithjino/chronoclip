@@ -1,5 +1,5 @@
 {% from "partials/icons.html" import icon %}
-{% from "partials/export_actions.html" import play_export, delete_export %}
+{% from "partials/export_actions.html" import play_export, keep_export, delete_export %}
 <div data-archive-current-page="{{ page }}">
 {% if files %}
   <p class="muted small">Files in the export folder without job details.</p>
@@ -16,6 +16,7 @@
       </div>
       <div class="row-actions">
         {{ play_export('file:' ~ file.name, url, delete_url, 'Older export', saved, file.name, file.size, 'Play ' ~ file.name) }}
+        {{ keep_export(file.name, file.kept, file.name) }}
         {{ delete_export(delete_url, 'Delete ' ~ file.name, 'Delete ' ~ file.name ~ '? This cannot be undone.') }}
       </div>
     </article>

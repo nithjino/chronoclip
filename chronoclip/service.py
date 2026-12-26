@@ -4,28 +4,33 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import tempfile
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aiohttp import ClientError, ClientTimeout
 from uiprotect.exceptions import UnifiProtectError
 
 from chronoclip import ChronoclipError, OperationTimeoutError
+from chronoclip.config import Config
 from chronoclip.download import download_timelapse
+from chronoclip.encode import save_first_frame
 from chronoclip.protect import RecordingSnapshotNotFound, load_cameras, parse_connection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from datetime import datetime
-    from pathlib import Path
 
-    from chronoclip.config import Config, ConnectionSettings
+    from chronoclip.config import ConnectionSettings
     from chronoclip.download import ProgressCallback
     from chronoclip.protect import CameraInfo, ProtectClients
 
 _LOGGER = logging.getLogger(__name__)
 THUMBNAIL_TIMEOUT = ClientTimeout(total=30)
+FRAME_CLIP_LENGTH = timedelta(seconds=10)
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,23 @@ async def fetch_camera_thumbnail(
             "then change the date or time to retry."
         )
         raise ChronoclipError(message)
+
+
+async def fetch_recorded_frame(
+    clients: ProtectClients, connection: ConnectionSettings, camera: CameraInfo, timestamp: datetime
+) -> bytes | None:
+    """Return a recording's frame at full camera resolution, or None when nothing was recorded then."""
+    try:
+        # Protect says clearly when a snapshot has no recording; its video export does not.
+        await fetch_camera_thumbnail(clients, connection, camera, timestamp, live_fallback=False)
+    except RecordingSnapshotNotFound:
+        return None
+    config = Config.from_connection(connection, speed="1x", start=timestamp, end=timestamp + FRAME_CLIP_LENGTH)
+    with tempfile.TemporaryDirectory() as directory:
+        clip, image = Path(directory, "clip.mp4"), Path(directory, "frame.jpg")
+        await export_timelapse(clients, config, camera, clip)
+        await save_first_frame(clip, image)
+        return await asyncio.to_thread(image.read_bytes)
 
 
 async def export_timelapse(

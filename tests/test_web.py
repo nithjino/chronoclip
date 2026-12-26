@@ -903,6 +903,9 @@ def test_startup_removes_partial_downloads_left_by_a_hard_kill(tmp_path: Path) -
     settings = _settings(tmp_path)
     settings.output_dir.mkdir(parents=True)
     partial_download = settings.output_dir / ".video.mp4.abc123.part"
+    sample = settings.output_dir / ".sample.abc123.part"
+    sample.mkdir()
+    (sample / "sample.mp4").write_bytes(b"1")
     partial_download.write_bytes(b"x")
     finished = settings.output_dir / "video.mp4"
     finished.write_bytes(b"x")
@@ -915,6 +918,7 @@ def test_startup_removes_partial_downloads_left_by_a_hard_kill(tmp_path: Path) -
     asyncio.run(exercise())
 
     assert not partial_download.exists()
+    assert not sample.exists()
     assert finished.exists()
 
 
@@ -1701,9 +1705,9 @@ def test_history_filters_by_camera_overlapping_day_and_status(tmp_path: Path) ->
         everything = client.get("/partials/jobs").text
 
     assert "No exports match these filters" in no_match
-    assert 'value="camera-2" selected' in filters
+    assert 'data-camera="camera-2"' in filters
     assert 'aria-label="Play Front Door export"' in everything
-    assert "selected>" not in stale_camera.split("</select>")[0]
+    assert 'data-camera=""' in stale_camera
     assert "No exports match these filters" not in stale_camera
 
 

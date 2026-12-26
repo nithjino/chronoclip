@@ -6,7 +6,7 @@ import asyncio
 import random
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
@@ -63,8 +63,8 @@ def latest_complete_local_day(now: datetime, timezone: str) -> date:
 
 
 def daily_output_path(config: Config, camera: CameraInfo, directory: Path) -> Path:
-    """Build the canonical output path for a completed calendar day."""
-    return directory / default_output_path(replace(config, full_day=True), camera).name
+    """Build the canonical output path for one completed day's export."""
+    return directory / default_output_path(config, camera).name
 
 
 def seconds_until_next_local_day(now: datetime, timezone: str) -> float:
@@ -239,7 +239,13 @@ class DailyAutomationEngine:
     @staticmethod
     def _batch_config(connection: ConnectionSettings, automation: DailyAutomation, day: date) -> Config:
         start, end = local_day_bounds(day, automation.timezone)
-        return Config.from_connection(connection, speed=automation.speed, start=start, end=end, full_day=True)
+        if automation.window:
+            start, end = (
+                datetime.combine(day, time.fromisoformat(value), tzinfo=start.tzinfo) for value in automation.window
+            )
+        return Config.from_connection(
+            connection, speed=automation.speed, start=start, end=end, full_day=automation.window is None
+        )
 
     async def _resolve_or_pause(self, automation: DailyAutomation) -> ResolvedAutomation | None:
         try:

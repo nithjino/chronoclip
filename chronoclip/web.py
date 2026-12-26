@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -34,10 +34,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from chronoclip import ChronoclipError, OperationTimeoutError, __version__
+from chronoclip.alerts import send_alert
 from chronoclip.automation_registry import RegistryError
 from chronoclip.config import SPEED_TO_FPS
 from chronoclip.download import format_bytes
 from chronoclip.jobs import TERMINAL_JOB_STATUSES, OutputCollisionError
+from chronoclip.longterm import VIDEO_FPS
 from chronoclip.schedule import local_day_bounds
 from chronoclip.web_state import ExportJob, WebCapacityError, WebSettings, WebState
 
@@ -140,6 +142,8 @@ def _format_date(value: date | None) -> str:
 
 
 def _job_status(job: ExportJob) -> str:
+    if job.compress_percent is not None:
+        return "Compressing"
     if job.status == "queued" and job.error:
         return "Queued — rate limited"
     labels = {
@@ -394,6 +398,23 @@ def _parse_speed(form: ImmutableMultiDict[str, Any]) -> str:
     return speed
 
 
+def _parse_window(form: ImmutableMultiDict[str, Any]) -> tuple[str, str] | None:
+    if form.get("window_mode") != "daytime":
+        return None
+    return (
+        _required_form_value(form, "window_start", "Daily start time"),
+        _required_form_value(form, "window_end", "Daily end time"),
+    )
+
+
+def _parse_date(form: ImmutableMultiDict[str, Any], name: str, label: str) -> date:
+    try:
+        return date.fromisoformat(_required_form_value(form, name, label))
+    except ValueError as exc:
+        message = f"{label} must be a valid calendar date."
+        raise ValueError(message) from exc
+
+
 def create_app(  # noqa: C901, PLR0915 - route construction stays together for dependency closure
     settings: WebSettings | None = None,
     *,
@@ -595,6 +616,8 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
                 "timezone_name": configured_settings.timezone_name,
                 "yesterday": (now.date() - timedelta(days=1)).isoformat(),
                 "today": now.date().isoformat(),
+                "week_ago": (now.date() - timedelta(days=7)).isoformat(),
+                "video_fps": VIDEO_FPS,
                 "authentication_enabled": configured_settings.web_password is not None,
                 "web_username": configured_settings.web_username,
             },
@@ -748,7 +771,7 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
             name = _required_form_value(form, "automation_name", "Automation name")
             camera_ids = _form_values(form, "camera_ids")
             speed = _parse_speed(form)
-            automation = await web_state.create_automation(name, camera_ids, speed)
+            automation = await web_state.create_automation(name, camera_ids, speed, window=_parse_window(form))
         except ACTION_ERRORS as exc:
             return action_error(request, exc)
         count = len(automation.cameras)
@@ -782,6 +805,87 @@ def create_app(  # noqa: C901, PLR0915 - route construction stays together for d
         except ValueError as exc:
             return message_response(request, str(exc), kind="error", status_code=404)
         return message_response(request, "Export deleted.")
+
+    @application.post("/actions/files/{name}/keep", response_class=HTMLResponse)
+    async def keep_export(request: Request, name: str) -> Response:
+        try:
+            await web_state.keep_export(name, keep=True)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=404)
+        return message_response(request, "Kept. Retention will not delete this export.")
+
+    @application.delete("/actions/files/{name}/keep", response_class=HTMLResponse)
+    async def stop_keeping_export(request: Request, name: str) -> Response:
+        try:
+            await web_state.keep_export(name, keep=False)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=404)
+        return message_response(request, "No longer kept. Retention applies to this export again.")
+
+    @application.post("/actions/alerts/test", response_class=HTMLResponse)
+    async def test_alert(request: Request) -> Response:
+        if not configured_settings.webhook_url:
+            return message_response(request, "Set TIMELAPSE_WEBHOOK_URL first.", kind="error", status_code=400)
+        try:
+            await send_alert(configured_settings.webhook_url, "This is a test alert from Chronoclip.")
+        except ChronoclipError as exc:
+            return action_error(request, exc)
+        return message_response(request, "Test alert sent.")
+
+    @application.get("/partials/long-term", response_class=HTMLResponse)
+    async def long_term(request: Request) -> Response:
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/long_term.html",
+            context={"summaries": await asyncio.to_thread(web_state.long_term.summaries), "video_fps": VIDEO_FPS},
+        )
+
+    @application.get("/long-term/{timelapse_id}/frame")
+    async def latest_frame(timelapse_id: str) -> Response:
+        frames = web_state.long_term.frames(timelapse_id) if timelapse_id in web_state.long_term.items else []
+        if not frames:
+            return PlainTextResponse("No frames saved yet.", status_code=404)
+        return FileResponse(frames[-1], media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+    @application.post("/actions/long-term", response_class=HTMLResponse)
+    async def create_long_term(request: Request) -> Response:
+        try:
+            form = await request.form()
+            await web_state.create_long_term(
+                _required_form_value(form, "name", "Name"),
+                _required_form_value(form, "camera_id", "Camera"),
+                _required_form_value(form, "times", "Times"),
+                _parse_date(form, "start_day", "First day"),
+            )
+        except ACTION_ERRORS as exc:
+            return action_error(request, exc)
+        return message_response(request, "Long-term timelapse created.")
+
+    @application.post("/actions/long-term/{timelapse_id}/build", response_class=HTMLResponse)
+    async def build_long_term(request: Request, timelapse_id: str) -> Response:
+        try:
+            form = await request.form()
+            first, last = _parse_date(form, "first_day", "First day"), _parse_date(form, "last_day", "Last day")
+            await web_state.build_long_term(timelapse_id, first, last, int(str(form.get("fps", VIDEO_FPS[1]))))
+        except ACTION_ERRORS as exc:
+            return action_error(request, exc)
+        return message_response(request, "Building the video.")
+
+    @application.post("/actions/long-term/{timelapse_id}/{action}", response_class=HTMLResponse)
+    async def retry_long_term(request: Request, timelapse_id: str, action: Literal["retry", "skip"]) -> Response:
+        try:
+            web_state.long_term.retry(timelapse_id, skip_day=action == "skip")
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=400)
+        return message_response(request, "Day skipped." if action == "skip" else "Trying again.")
+
+    @application.delete("/actions/long-term/{timelapse_id}", response_class=HTMLResponse)
+    async def remove_long_term(request: Request, timelapse_id: str) -> Response:
+        try:
+            await web_state.long_term.remove(timelapse_id)
+        except ValueError as exc:
+            return message_response(request, str(exc), kind="error", status_code=404)
+        return message_response(request, "Long-term timelapse and its saved frames deleted. Its videos were kept.")
 
     @application.post("/actions/jobs/{job_id}/retry", response_class=HTMLResponse)
     async def retry_job(request: Request, job_id: JOB_ID) -> Response:

@@ -3,7 +3,7 @@
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-  const VIEWS = { create: "Create", exports: "Exports", automations: "Daily Automations" };
+  const VIEWS = { create: "Create", exports: "Exports", automations: "Daily Automations", longterm: "Long-Term Timelapses" };
   const LOGIN_URL = "/login?next=%2F";
 
   // The server's wall clock, so a page left open for days does not keep using the day it was loaded.
@@ -18,7 +18,7 @@
         const plain = xhr.getResponseHeader("Content-Type")?.startsWith("text/plain");
         toast("error", (plain && xhr.responseText) || "The server could not complete the request. Try again.");
       }
-    } else if (confirmDialog.open && target.matches("#jobs-list, #automations-list, #older-exports-list")) {
+    } else if (confirmDialog.open && target.matches("#jobs-list, #automations-list, #longterm-list, #older-exports-list")) {
       // Swapping now would remove the button being confirmed, and htmx ignores removed elements.
       event.detail.shouldSwap = false;
       staleLists.add(`#${target.id}`);
@@ -26,6 +26,10 @@
       // Replacing a pressed button would lose the click.
       event.detail.shouldSwap = false;
       refreshActivity();
+    } else if (target.id === "longterm-list" && target.contains(document.activeElement?.closest(".build-form :is(input, select)"))) {
+      // Replacing the form would discard the days being chosen; leaving it refreshes the list.
+      event.detail.shouldSwap = false;
+      staleLists.add("#longterm-list");
     }
   });
   document.body.addEventListener("htmx:sendError", (event) => {
@@ -122,6 +126,7 @@
     refreshActivity();
     refreshList("#jobs-list");
     refreshList("#automations-list");
+    refreshList("#longterm-list");
     if ($("#older-exports").open) refreshList("#older-exports-list");
   }
 
@@ -241,7 +246,15 @@
       : "Choose cameras";
     $("#camera-summary-count").textContent = `${selected.length} selected`;
     updatePreviewCameraOptions();
+    updateLongTermCameras();
     updateEstimate();
+  }
+
+  function updateLongTermCameras() {
+    const select = $("#longterm-camera");
+    const previous = select.value;
+    select.replaceChildren(...cameraInputs().map((input) => new Option(input.dataset.cameraName, input.value)));
+    if (cameraInputs().some((input) => input.value === previous)) select.value = previous;
   }
 
   $("#select-all")?.addEventListener("click", () => {
@@ -897,15 +910,22 @@
   function updateAutomationSummary() {
     const count = cameraInputs(automationForm).filter((input) => input.checked).length;
     const multiplier = speedMultiplier(automationForm);
+    const daytime = $('input[name="window_mode"]:checked', automationForm).value === "daytime";
+    const windowInputs = $$("#window-fields input");
+    $("#window-fields").hidden = !daytime;
+    for (const input of windowInputs) input.disabled = !daytime;
+    const [from, to] = windowInputs.map((input) => timeToMinutes(input.value));
+    const seconds = daytime ? Math.max(to - from, 0) * 60 : 86400;
     $("#automation-selection-count").textContent = `${count} selected`;
     $("#automation-summary span").textContent = count && multiplier
-      ? `${count} MP4${count === 1 ? "" : "s"} per day · About ${formatDuration(86400 / multiplier, { short: true })} each`
+      ? `${count} MP4${count === 1 ? "" : "s"} per day · About ${formatDuration(seconds / multiplier, { short: true })} each`
       : "Select at least one camera";
   }
   automationForm.addEventListener("change", updateAutomationSummary);
   automationForm.addEventListener("reset", () => setTimeout(updateAutomationSummary, 0));
+  $("#longterm-list").addEventListener("focusout", () => setTimeout(refreshStaleLists, 0));
   $("#jump-to-automation-form").addEventListener("click", () => {
-    $(".automation-form-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#view-automations .automation-form-panel").scrollIntoView({ behavior: "smooth", block: "start" });
     $("#automation-name").focus({ preventScroll: true });
   });
 
@@ -917,6 +937,7 @@
     }
     const playButton = event.target.closest(".play-button[data-video-url]");
     if (playButton) {
+      if (currentView !== "exports") location.hash = "exports";
       selectExport(playButton, { autoplay: true });
       return;
     }
@@ -955,8 +976,11 @@
       observeThumbnails(target);
       updateAutomationSummary();
     }
-    // The server may have dropped a camera filter, so the Clear button follows the swapped options.
-    if (target === jobsList) updateFilterState();
+    if (target === jobsList) {
+      // Swapping the options makes the browser select a camera nobody chose, so restore the server's answer.
+      $("#filter-camera").value = $(".history", target)?.dataset.camera ?? "";
+      updateFilterState();
+    }
     if (target === jobsList && selectedPlayId) {
       const playable = JSON.parse($(".history", target)?.dataset.playable || "[]");
       // A selection made after a request started may not have been checked by the server.
@@ -985,8 +1009,9 @@
   document.body.addEventListener("htmx:afterRequest", (event) => {
     const element = event.detail.elt;
     if (!event.detail.successful) return;
+    if (element?.matches?.(".build-form")) document.activeElement?.blur();
     if (element?.closest?.("#automation-edit-form")) automationEditDialog.close();
-    if (element === automationForm) automationForm.reset();
+    if (element === automationForm || element?.id === "longterm-form") element.reset();
   });
 
   // ---------- Start ----------
@@ -996,6 +1021,7 @@
   syncRulerFromFields();
   setSplit(50);
   updateSelection();
+  updateAutomationSummary();
   void loadSummary();
   showView(location.hash.slice(1), { focus: false });
 
@@ -1005,6 +1031,7 @@
     if (currentView === "automations") refreshList("#automation-camera-picker");
     refreshList("#jobs-list");
     refreshList("#automations-list");
+    refreshList("#longterm-list");
     connectEvents();
   });
 })();

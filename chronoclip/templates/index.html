@@ -25,6 +25,7 @@
           <a href="#create" data-view-link="create" aria-current="page">{{ icon('clapperboard', 20) }}<span>Create</span></a>
           <a href="#exports" data-view-link="exports">{{ icon('layers', 20) }}<span>Exports</span><span id="exports-count" class="count" hidden></span></a>
           <a href="#automations" data-view-link="automations">{{ icon('repeat-2', 20) }}<span>Daily Automations</span></a>
+          <a href="#longterm" data-view-link="longterm">{{ icon('calendar', 20) }}<span>Long-Term</span></a>
         </nav>
         <div class="topbar-actions">
           <button class="server-button" type="button" id="server-info-button" aria-haspopup="dialog">
@@ -55,6 +56,9 @@
         </section>
         <section class="view view-automations" id="view-automations" aria-labelledby="automations-title" hidden>
           {% include "partials/view_automations.html" %}
+        </section>
+        <section class="view view-longterm" id="view-longterm" aria-labelledby="longterm-title" hidden>
+          {% include "partials/view_longterm.html" %}
         </section>
       </main>
 

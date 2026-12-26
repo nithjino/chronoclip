@@ -231,9 +231,10 @@ wheels = [
 
 [[package]]
 name = "chronoclip"
-version = "5.0.0"
+version = "5.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "aiohttp" },
     { name = "fastapi" },
     { name = "jinja2" },
     { name = "platformdirs" },
@@ -254,6 +255,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.1" },
     { name = "fastapi", specifier = ">=0.116.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "platformdirs", specifier = ">=4.3.8" },

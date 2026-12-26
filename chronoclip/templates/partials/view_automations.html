@@ -38,6 +38,18 @@
           {{ speed_options(speeds) }}
           <p class="field-note">Speed is fixed once the automation is created.</p>
         </fieldset>
+        <fieldset class="settings-group" id="window-settings">
+          <legend>Hours</legend>
+          <div class="speed-row two">
+            <label class="speed-option"><input type="radio" name="window_mode" value="full-day" checked><span>Full day</span></label>
+            <label class="speed-option"><input type="radio" name="window_mode" value="daytime"><span>Set hours</span></label>
+          </div>
+          <div class="field-grid" id="window-fields" hidden>
+            <label class="field" for="window-start"><span>From</span><input id="window-start" name="window_start" type="time" value="07:00" required></label>
+            <label class="field" for="window-end"><span>To</span><input id="window-end" name="window_end" type="time" value="19:00" required></label>
+          </div>
+          <p class="field-note">Hours are fixed once the automation is created.</p>
+        </fieldset>
         <p class="automation-summary" id="automation-summary">{{ icon('film', 18) }} <span>Select at least one camera</span></p>
         <button class="primary-button" type="submit">{{ icon('plus', 18) }} Create Daily Automation</button>
       </form>
