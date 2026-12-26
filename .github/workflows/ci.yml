@@ -73,6 +73,9 @@ jobs:
       - name: Type-check Python
         run: uv run --no-sync pyright
 
+      - name: Install ffmpeg for the encoding tests
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+
       - name: Test Python
         run: uv run --no-sync pytest -q
 

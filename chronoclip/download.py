@@ -74,7 +74,7 @@ def default_output_path(config: Config, camera: CameraInfo) -> Path:
     )
 
 
-def _ensure_storage(directory: Path, expected_bytes: int | None) -> None:
+def ensure_storage(directory: Path, expected_bytes: int | None) -> None:
     """Refuse an export that cannot fit while leaving a safety buffer free."""
     try:
         usage = shutil.disk_usage(directory)
@@ -149,7 +149,7 @@ async def download_timelapse(  # noqa: PLR0912, PLR0915 - one atomic streamed-do
             )
             raise ChronoclipError(message)
 
-        _ensure_storage(output.parent, total_bytes)
+        ensure_storage(output.parent, total_bytes)
         download_started_at = monotonic()
         _emit_progress(progress_callback, 0, total_bytes, download_started_at, download_started_at)
 

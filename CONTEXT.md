@@ -19,3 +19,15 @@ _Avoid_: Output file, video file
 **Processed Day**:
 A calendar day for which a Daily Automation produced every Export Artifact. A stopped automation may finish and process its current day, and deleting one of that day's Export Artifacts does not make the day unprocessed.
 _Avoid_: Completed date, last run
+
+**Long-Term Timelapse**:
+A named, durable intent to save frames from one camera at the same times every day, for as long as the owner wants.
+_Avoid_: Project, snapshot schedule
+
+**Saved Frame**:
+One full-resolution image taken from a recording for a Long-Term Timelapse. It outlives the recording in Protect.
+_Avoid_: Snapshot, thumbnail
+
+**Kept Export**:
+An Export Artifact the owner has marked so that retention never deletes it.
+_Avoid_: Favorite, pinned

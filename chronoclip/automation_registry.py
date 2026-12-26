@@ -13,14 +13,17 @@ import unicodedata
 import uuid
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from chronoclip import ChronoclipError
 from chronoclip.config import SPEED_TO_FPS
 from chronoclip.storage import write_atomically
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 REGISTRY_VERSION = 3
 READABLE_REGISTRY_VERSIONS = frozenset({2, REGISTRY_VERSION})
@@ -65,6 +68,7 @@ class DailyAutomation:
     consecutive_failures: int = 0
     next_retry_at: datetime | None = None
     last_error: str | None = None
+    window: tuple[str, str] | None = None  # local "HH:MM" start and end; None exports the full day
 
     @property
     def output_path(self) -> Path:
@@ -108,6 +112,19 @@ def validate_timezone(name: str) -> str:
     return zone.key
 
 
+def validate_window(start: str, end: str) -> tuple[str, str]:
+    """Return a daily window as two "HH:MM" times on the same day."""
+    try:
+        first, last = time.fromisoformat(start), time.fromisoformat(end)
+    except ValueError as exc:
+        message = "Daily start and end must be valid times, such as 07:00 and 19:00."
+        raise RegistryError(message) from exc
+    if first >= last:
+        message = "The daily end time must be later than the start time on the same day."
+        raise RegistryError(message)
+    return f"{first:%H:%M}", f"{last:%H:%M}"
+
+
 def canonical_output_directory(path: Path, *, must_exist: bool = True) -> Path:
     """Resolve and validate an automation output directory."""
     expanded = path.expanduser()
@@ -131,8 +148,9 @@ def canonical_output_directory(path: Path, *, must_exist: bool = True) -> Path:
 class AutomationRegistry:
     """Validate and atomically persist automation definitions."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, on_pause: Callable[[DailyAutomation], None] | None = None) -> None:
         self.path = path.expanduser().resolve(strict=False)
+        self._on_pause = on_pause
         self._automations: dict[str, DailyAutomation] = {}
 
     def load(self) -> None:
@@ -199,6 +217,7 @@ class AutomationRegistry:
         timezone: str,
         now: datetime | None = None,
         next_day: date | None = None,
+        window: tuple[str, str] | None = None,
     ) -> DailyAutomation:
         """Validate and persist a new Daily Automation."""
         normalized_name = self._available_name(name)
@@ -208,7 +227,8 @@ class AutomationRegistry:
             raise RegistryError(message)
         canonical = canonical_output_directory(output_directory)
         timezone_name = validate_timezone(timezone)
-        self._reject_overlap(canonical, unique_cameras, speed)
+        window = validate_window(*window) if window else None
+        self._reject_overlap(canonical, unique_cameras, speed, window)
         created_at = now or datetime.now(UTC)
         if created_at.tzinfo is None:
             message = "automation creation time must include a timezone"
@@ -223,6 +243,7 @@ class AutomationRegistry:
             created_at=created_at,
             status="active",
             next_day=next_day or created_at.astimezone(ZoneInfo(timezone_name)).date() - timedelta(days=1),
+            window=window,
         )
         self._commit({**self._automations, automation.id: automation})
         return automation
@@ -238,7 +259,9 @@ class AutomationRegistry:
         automation = self.resolve(selector)
         updated_name = automation.name if name is None else self._available_name(name, excluding=automation.id)
         updated_cameras = automation.cameras if cameras is None else _unique_cameras(cameras)
-        self._reject_overlap(automation.output_path, updated_cameras, automation.speed, excluding=automation.id)
+        self._reject_overlap(
+            automation.output_path, updated_cameras, automation.speed, automation.window, excluding=automation.id
+        )
         return self._update(automation, name=updated_name, cameras=updated_cameras)
 
     def stop(self, selector: str) -> DailyAutomation:
@@ -281,7 +304,10 @@ class AutomationRegistry:
         automation = self.resolve(selector)
         if automation.status in {"stopped", "removing"}:
             return automation
-        return self._update(automation, status="paused", next_retry_at=None, last_error=error)
+        paused = self._update(automation, status="paused", next_retry_at=None, last_error=error)
+        if automation.status == "active" and self._on_pause is not None:
+            self._on_pause(paused)
+        return paused
 
     def record_failure(self, selector: str, *, attempt: int, error: str, retry_at: datetime | None) -> DailyAutomation:
         """Record a failed day and the time its next attempt may start."""
@@ -345,13 +371,16 @@ class AutomationRegistry:
         output: Path,
         cameras: tuple[AutomationCamera, ...],
         speed: str,
+        window: tuple[str, str] | None,
         *,
         excluding: str | None = None,
     ) -> None:
         directory = _directory_key(output)
         camera_ids = {camera.id for camera in cameras}
         for existing in self._automations.values():
-            if existing.id == excluding or existing.speed != speed or _directory_key(existing.output_path) != directory:
+            if existing.id == excluding or (existing.speed, existing.window) != (speed, window):
+                continue
+            if _directory_key(existing.output_path) != directory:
                 continue
             overlap = camera_ids.intersection(camera.id for camera in existing.cameras)
             if overlap:
@@ -399,6 +428,7 @@ def _encode_automation(automation: DailyAutomation) -> dict[str, object]:
         "consecutive_failures": automation.consecutive_failures,
         "next_retry_at": automation.next_retry_at.isoformat() if automation.next_retry_at else None,
         "last_error": automation.last_error,
+        "window": automation.window,
     }
 
 
@@ -439,6 +469,7 @@ def _decode_automation(item: dict[str, object]) -> DailyAutomation:
         raise RegistryError(message)
     retry_at = item.get("next_retry_at")
     completed_day = item.get("last_completed_day")
+    window = item.get("window")
     return DailyAutomation(
         id=identifier,
         name=normalize_display_name(str(item["name"])),
@@ -453,6 +484,7 @@ def _decode_automation(item: dict[str, object]) -> DailyAutomation:
         consecutive_failures=int(item.get("consecutive_failures", 0)),  # type: ignore[arg-type]
         next_retry_at=_aware_datetime(retry_at) if retry_at else None,
         last_error=None if item.get("last_error") is None else str(item["last_error"]),
+        window=validate_window(*window) if window else None,  # type: ignore[misc]
     )
 
 

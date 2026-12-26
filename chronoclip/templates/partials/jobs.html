@@ -1,12 +1,12 @@
 {% from "partials/icons.html" import icon %}
-{% from "partials/export_actions.html" import play_export, delete_export %}
+{% from "partials/export_actions.html" import play_export, keep_export, delete_export %}
 <select hx-swap-oob="innerHTML:#filter-camera">
   <option value="">All cameras</option>
   {% for camera_id, camera_name in history_cameras %}
-    <option value="{{ camera_id }}" {% if camera_id == selected_camera %}selected{% endif %}>{{ camera_name }}</option>
+    <option value="{{ camera_id }}">{{ camera_name }}</option>
   {% endfor %}
 </select>
-<div class="history" data-playable='{{ playable | tojson }}'>
+<div class="history" data-camera="{{ selected_camera }}" data-playable='{{ playable | tojson }}'>
 {% if not jobs %}
   <div class="empty-state">
     {% if filtered %}
@@ -28,12 +28,14 @@
       <strong>{{ job.camera.name }}{% if job.daily %} <span class="badge">Daily</span>{% endif %}</strong>
       <p class="job-range muted">{{ description }}</p>
       {% if job.error and job.status != 'completed' %}<p class="job-error">{{ job.error }}</p>{% endif %}
+      {% if job.note and job.status == 'completed' %}<p class="muted small">{{ job.note }}</p>{% endif %}
       {% if file_size is not none %}<small class="job-file-size">{{ file_size | bytes }}</small>{% endif %}
     </div>
     <div class="row-actions">
       {% if job.status == 'completed' %}
         <span class="status-label status-completed">{{ icon('circle-check') }} {{ job | job_status }}</span>
         {{ play_export(job.id, '/exports/' ~ job.id, delete_url, job.camera.name, description, job.output.name, file_size, 'Play ' ~ job.camera.name ~ ' export') }}
+        {{ keep_export(job.output.name, job.kept, job.camera.name ~ ' export') }}
         {{ delete_export(delete_url, 'Delete ' ~ job.camera.name ~ ' export', 'Delete the ' ~ job.camera.name ~ ' export and its MP4? This cannot be undone.') }}
       {% else %}
         <button

@@ -11,7 +11,7 @@
         <div class="row-thumb" aria-hidden="true">{{ icon('repeat-2', 20) }}</div>
         <div class="row-copy">
           <h3>{{ automation.name }}</h3>
-          <p class="muted">{{ automation.cameras | map(attribute='name') | join(', ') }} · {{ automation.speed | replace('x', '×') }}</p>
+          <p class="muted">{{ automation.cameras | map(attribute='name') | join(', ') }} · {{ automation.speed | replace('x', '×') }}{% if automation.window %} · {{ automation.window | join('–') }}{% endif %}</p>
         </div>
         <span class="status-label status-{{ automation.status }}">
           {%- if automation.status == 'paused' %}{{ icon('circle-alert') }} Paused

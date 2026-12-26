@@ -1,0 +1,46 @@
+{% from "partials/icons.html" import icon %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="longterm-title" tabindex="-1">Long-Term Timelapses</h1>
+    <span class="field-note">{{ icon('globe') }} {{ timezone_name }}</span>
+  </div>
+  <div class="automations-layout">
+    <div id="longterm-list" class="automation-list" hx-get="/partials/long-term" hx-trigger="refresh" hx-swap="innerHTML">
+      <div class="loading-block"><span class="spinner" aria-hidden="true"></span>Loading long-term timelapses…</div>
+    </div>
+
+    <section class="panel automation-form-panel" aria-labelledby="new-longterm-title">
+      <h2 id="new-longterm-title">New long-term timelapse</h2>
+      <p class="muted">Save a few frames each day, for as long as you like. They stay here after Protect deletes the footage.</p>
+      <form
+        id="longterm-form"
+        class="stack"
+        hx-post="/actions/long-term"
+        hx-target="#notifications"
+        hx-swap="innerHTML"
+        hx-disabled-elt="find button[type='submit']"
+        autocomplete="off"
+      >
+        <label class="field" for="longterm-name">
+          <span>Name</span>
+          <input id="longterm-name" name="name" type="text" maxlength="120" placeholder="Garden through the year" required>
+        </label>
+        <label class="field" for="longterm-camera">
+          <span>Camera</span>
+          <select id="longterm-camera" name="camera_id" required></select>
+        </label>
+        <label class="field" for="longterm-times">
+          <span>Times of day, separated by commas</span>
+          <input id="longterm-times" name="times" type="text" value="12:00" required aria-describedby="longterm-times-hint">
+        </label>
+        <p class="field-note" id="longterm-times-hint">One time a day gives the steadiest light. 365 frames at 24 fps is a 15-second video.</p>
+        <label class="field" for="longterm-start">
+          <span>First day</span>
+          <input id="longterm-start" name="start_day" type="date" value="{{ week_ago }}" max="{{ today }}" required>
+        </label>
+        <p class="field-note">Pick an earlier day to include footage Protect still has.</p>
+        <button class="primary-button" type="submit">{{ icon('plus', 18) }} Create long-term timelapse</button>
+      </form>
+    </section>
+  </div>
+</div>

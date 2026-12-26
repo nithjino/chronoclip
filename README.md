@@ -17,12 +17,15 @@ Chronoclip runs on your LAN, keeps its state in plain files, and needs no cloud 
 - Shows the first and last frame side by side before you export, so you can check the range.
 - Offers five speeds: 1x, 60x, 120x, 300x and 600x. The page shows how long each video will be before you start.
 - Plays finished videos in the browser and lists older ones with filters.
-- Runs Daily Automations that export each finished day. If the server was off, an automation catches up on the days it missed while Protect still has the footage.
+- Runs Daily Automations that export each finished day, or only the hours you choose. If the server was off, an automation catches up on the days it missed while Protect still has the footage.
+- Builds long-term timelapses that span months or years, from frames it saves before Protect deletes the footage.
+- Can shrink finished timelapses, on a GPU if you have one.
+- Sends an alert when an automation pauses.
 - Never overwrites a file. Each download goes to a `.part` file and gets its real name only when it finishes, so a cancelled export leaves nothing half-written behind.
 
 ## What you need
 
-- Docker, or Python 3.11 or newer with [uv](https://docs.astral.sh/uv/).
+- Docker, or Python 3.11 or newer with [uv](https://docs.astral.sh/uv/). Without Docker, also install [ffmpeg](https://ffmpeg.org/) for compression and long-term timelapses. Choosing quality by VMAF needs an ffmpeg built with libvmaf; others use a fixed quality.
 - A UniFi Protect console that the Chronoclip server can reach.
 - A Protect Integration API token.
 - A local Protect user made for Chronoclip.
@@ -74,8 +77,11 @@ Without `TZ`, days start and end at midnight UTC.
 
 ```bash
 mkdir -p data
-docker compose up --build -d
+docker compose pull
+docker compose up -d
 ```
+
+This uses the published image for amd64 and arm64. To build it yourself, run `docker compose up --build -d` instead. Set `CHRONOCLIP_VERSION=5.1.0` in `.env` to stay on one version.
 
 Open `http://<server-address>:8000` and sign in.
 
@@ -105,7 +111,76 @@ Run Chronoclip on a trusted home network, behind a VPN, or behind an HTTPS rever
 2. Select **Load frames** to see the first and last frame.
 3. Select **Start export**. Progress shows on every page.
 4. Watch finished videos under **Exports**.
-5. To export every day automatically, set one up under **Daily Automations**.
+5. To export every day automatically, set one up under **Daily Automations**. Choose **Set hours** to leave out the night.
+6. To follow something for months, set it up under **Long-Term**.
+
+### Long-term timelapses
+
+Protect deletes old footage, so a video of a whole year has to be collected as it happens. A long-term timelapse saves one camera's frame at the times you choose, every day, at full resolution. Pick an earlier first day to include footage Protect still has.
+
+Build a video whenever you like, from any range of saved days. It appears under **Exports**, in **Older exports**. Saved frames live in `data/frames`, do not count toward the export quota, and stay until you delete the long-term timelapse.
+
+### Smaller files
+
+Protect stores every frame of a timelapse as a full image, so files are large. Set `TIMELAPSE_COMPRESS` to shrink each new timelapse after it downloads:
+
+| Value | Size of a still garden's day | Good for |
+| --- | --- | --- |
+| `off` | 100% | Keeping Protect's original, in H.265 |
+| `h264` | about 50% | Playing anywhere, and encoding on most GPUs |
+| `av1` | about 13% | The smallest files, on devices from about 2020 on |
+
+Busy scenes shrink less. A porch with moving trees came out at 63% in H.264.
+
+Chronoclip picks the quality for each video. It encodes a short sample from four points of the day at several settings, compares each with the original using [VMAF](https://github.com/Netflix/vmaf), and uses the smallest that scores at least 95 out of 100, which is hard to tell from the original. Change the target with `TIMELAPSE_VMAF`: 90 makes clearly smaller files, and `0` skips the comparison and uses a fixed quality.
+
+The original is replaced only when the new file has every frame and is smaller. 1x exports are left alone because Protect already compresses them well.
+
+One export is compressed at a time, at low priority. On a 2012 laptop processor, one day at 600x takes about 11 minutes in AV1 and 5 in H.264, plus about 3 minutes to pick the quality.
+
+### Use a GPU
+
+Set `TIMELAPSE_GPU=true`. If no GPU encoder works, Chronoclip uses the CPU and says so in the log. In Docker, also give the container the GPU in `docker-compose.override.yaml`. For Intel and AMD, use the group number that `stat -c %g /dev/dri/renderD128` prints:
+
+```yaml
+services:
+  chronoclip:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "105"
+```
+
+For NVIDIA, install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and use:
+
+```yaml
+services:
+  chronoclip:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+```
+
+H.264 works on nearly every GPU. AV1 needs a recent one, such as Intel Arc, NVIDIA RTX 40 or AMD RX 7000. A GPU is faster, but the CPU gives better quality at the same size. Only an Intel GPU has been tested.
+
+### Alerts
+
+Set `TIMELAPSE_WEBHOOK_URL` to hear when a Daily Automation pauses, or when a long-term timelapse has failed five times in a row. Try it with **Send test alert** in the server information window.
+
+| Service | Address |
+| --- | --- |
+| ntfy | `https://ntfy.sh/your-topic?template=yes&title={{.title}}&message={{.message}}` |
+| Discord | The channel's webhook URL |
+| Slack | The app's incoming webhook URL |
+| Home Assistant | `http://homeassistant.local:8123/api/webhook/your-id`, then use `trigger.json.message` |
+
+Chronoclip posts JSON with the text in `message`, `text` and `content`, so other services that read one of those also work.
 
 ## Settings
 
@@ -118,6 +193,10 @@ Every setting lives in `.env`. `.env.example` lists them all with notes. These a
 | `TIMELAPSE_WEB_MAX_EXPORT_HOURS` | `168` | Longest range one export can cover |
 | `TIMELAPSE_WEB_STORAGE_QUOTA_MIB` | `102400` | Total space videos may use, 100 GiB by default |
 | `TIMELAPSE_WEB_RETENTION_DAYS` | `0` | Delete videos older than this many days. `0` keeps them all |
+| `TIMELAPSE_COMPRESS` | `off` | Shrink timelapses: `off`, `h264` or `av1` |
+| `TIMELAPSE_VMAF` | `95` | Lowest quality score to accept when shrinking, up to 99. `0` uses a fixed quality |
+| `TIMELAPSE_GPU` | `false` | Encode on a GPU when one works |
+| `TIMELAPSE_WEBHOOK_URL` | | Where to send alerts |
 | `TIMELAPSE_MAX_DOWNLOAD_MIB` | `10240` | Largest single video. `0` means no limit |
 | `TIMELAPSE_REQUEST_TIMEOUT_SECONDS` | `0` | Give up on one export after this long. `0` means never |
 | `TIMELAPSE_WEB_SESSION_HOURS` | `168` | How long a login lasts |
@@ -128,7 +207,7 @@ Once videos reach the storage quota, Chronoclip refuses new manual exports and p
 
 If Protect has already deleted some of those days, the automation stops at the oldest one. Choose the first day Protect still has and select **Skip to date**.
 
-Retention deletes every MP4 in the export folder older than the limit, manual exports included. It runs at startup and before each export.
+Retention deletes every MP4 in the export folder older than the limit, manual exports included. Select the bookmark on an export to keep it. It runs at startup and before each export.
 
 ## Troubleshooting
 
@@ -141,6 +220,18 @@ Retention deletes every MP4 in the export folder older than the limit, manual ex
 **The certificate check fails.** Give the console a valid certificate if you can. For a console you trust that uses a self-signed certificate, set `UNIFI_PROTECT_VERIFY_SSL=false`.
 
 ## Upgrading
+
+### To version 5.1
+
+Docker now uses a published image, so upgrading no longer needs a build:
+
+```bash
+git pull
+docker compose pull
+docker compose up -d
+```
+
+`TIMELAPSE_UID` and `TIMELAPSE_GID` now take effect when the container is recreated, without a rebuild. If you go back to version 5.0, automations with set hours export full days there.
 
 ### To version 5
 
@@ -179,3 +270,11 @@ uv run ruff format --check .
 uv run pyright
 uv run pytest -q
 ```
+
+The encoding tests are skipped when ffmpeg is not installed.
+
+Pushing a tag such as `v5.1.0` publishes the Docker image to `ghcr.io/nithjino/chronoclip`.
+
+## License
+
+[MIT](LICENSE). The Docker image also includes [ffmpeg](https://github.com/BtbN/FFmpeg-Builds), which is under the GPL. The bundled fonts, icons and htmx keep their own licenses, next to them in `chronoclip/static`.

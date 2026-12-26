@@ -30,8 +30,8 @@ A small, local, self-hosted exporter built on Protect's own export and thumbnail
 
 ## Capabilities and Constraints
 
-- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations (start, stop, resume, edit), and a server information dialog.
-- Stack: FastAPI with Jinja templates, htmx, and one hand-written `app.css` and `app.js`. No frontend build step.
+- Web: camera picker with refresh, Full day or Exact range, speeds from 1x to 600x, start and end thumbnail previews, a job queue with progress, retry, cancel and notifications, in-browser playback, Older Exports, Daily Automations for full days or set hours (start, stop, resume, edit), Long-Term Timelapses, Keep, optional compression, webhook alerts, and a server information dialog.
+- Stack: FastAPI with Jinja templates, htmx, and one hand-written `app.css` and `app.js`. ffmpeg encodes video. No frontend build step.
 - Terms from `CONTEXT.md`: **Daily Automation**, **Export Job**, **Export Artifact**, **Processed Day**. Avoid "schedule", "download" or "output file" for these.
 - The owner wants a simple codebase (see `docs/adr/0002-web-and-cli-with-filesystem-state.md` and `docs/adr/0003-web-only.md`). New UI should not add a build pipeline or framework without a strong reason.
 
