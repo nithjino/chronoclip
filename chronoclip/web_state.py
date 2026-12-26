@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import stat
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -18,6 +19,7 @@ from typing import Protocol, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from chronoclip import ChronoclipError
+from chronoclip.alerts import send_alert
 from chronoclip.automation_registry import (
     AutomationCamera,
     AutomationRegistry,
@@ -32,6 +34,7 @@ from chronoclip.config import (
     is_truthy,
 )
 from chronoclip.download import MEBIBYTE, DownloadProgress, default_output_path, format_bytes, validate_mp4
+from chronoclip.encode import CPU_ENCODERS, compress_video
 from chronoclip.jobs import (
     DEFAULT_MAX_ACTIVE_EXPORTS,
     TERMINAL_JOB_STATUSES,
@@ -40,6 +43,7 @@ from chronoclip.jobs import (
     ExportJobSpec,
     JobStatus,
 )
+from chronoclip.longterm import FrameLoader, LongTermTimelapse, LongTermTimelapses
 from chronoclip.protect import CameraInfo, ProtectClients, RecordingSnapshotNotFound
 from chronoclip.schedule import (
     DailyAutomationEngine,
@@ -48,7 +52,13 @@ from chronoclip.schedule import (
     local_day_bounds,
     seconds_until_next_local_day,
 )
-from chronoclip.service import CameraThumbnail, export_timelapse, fetch_camera_thumbnail, list_available_cameras
+from chronoclip.service import (
+    CameraThumbnail,
+    export_timelapse,
+    fetch_camera_thumbnail,
+    fetch_recorded_frame,
+    list_available_cameras,
+)
 from chronoclip.storage import write_atomically
 
 ALL_JOB_STATUSES: frozenset[JobStatus] = frozenset({"queued", "running", *TERMINAL_JOB_STATUSES})
@@ -57,6 +67,10 @@ MAX_VISIBLE_JOBS = 100
 DEFAULT_MAX_QUEUED_EXPORTS = 20
 DEFAULT_MAX_EXPORT_HOURS = 24 * 7
 DEFAULT_STORAGE_QUOTA_MIB = 100 * 1024
+UNCOMPRESSED = "off"
+DEFAULT_VMAF = 95
+MAX_VMAF = 99
+ALERT_RETRY_SECONDS = (30.0, 300.0)
 _LOGGER = logging.getLogger(__name__)
 
 CameraLoader = Callable[[ConnectionSettings], Awaitable[list[CameraInfo]]]
@@ -84,6 +98,14 @@ def _environment_integer(name: str, default: int, *, minimum: int = 0) -> int:
         return max(int(os.environ.get(name, str(default))), minimum)
     except ValueError:
         return default
+
+
+def _environment_codec() -> str:
+    codec = os.environ.get("TIMELAPSE_COMPRESS", "").strip().casefold() or UNCOMPRESSED
+    if codec != UNCOMPRESSED and codec not in CPU_ENCODERS:
+        message = f"TIMELAPSE_COMPRESS must be off, {' or '.join(CPU_ENCODERS)}; got {codec!r}."
+        raise ValueError(message)
+    return codec
 
 
 def _environment_timezone() -> ZoneInfo:
@@ -127,6 +149,10 @@ class WebSettings:
     web_max_export_hours: int = DEFAULT_MAX_EXPORT_HOURS
     web_storage_quota_mib: int = DEFAULT_STORAGE_QUOTA_MIB
     web_retention_days: int = 0
+    compress: str = UNCOMPRESSED
+    vmaf: int = DEFAULT_VMAF
+    gpu: bool = False
+    webhook_url: str = field(default="", repr=False)
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("UTC"))
 
     @classmethod
@@ -164,6 +190,10 @@ class WebSettings:
                 "TIMELAPSE_WEB_STORAGE_QUOTA_MIB", DEFAULT_STORAGE_QUOTA_MIB, minimum=1
             ),
             web_retention_days=_environment_integer("TIMELAPSE_WEB_RETENTION_DAYS", 0),
+            compress=_environment_codec(),
+            vmaf=min(_environment_integer("TIMELAPSE_VMAF", DEFAULT_VMAF), MAX_VMAF),
+            gpu=is_truthy(os.environ.get("TIMELAPSE_GPU", "false")),
+            webhook_url=os.environ.get("TIMELAPSE_WEBHOOK_URL", "").strip(),
             timezone=_environment_timezone(),
         )
 
@@ -259,6 +289,8 @@ class ExportJob:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: str | None = None
+    note: str | None = None
+    compress_percent: float | None = None
 
     @property
     def terminal(self) -> bool:
@@ -268,6 +300,8 @@ class ExportJob:
     @property
     def progress_percent(self) -> float | None:
         """Return determinate progress when the server reported a size."""
+        if self.compress_percent is not None:
+            return self.compress_percent
         if not self.total_bytes:
             return None
         return min(self.downloaded_bytes / self.total_bytes * 100, 100.0)
@@ -284,6 +318,16 @@ class ExportJob:
         except OSError:
             return None
 
+    @property
+    def kept(self) -> bool:
+        """Return whether retention must leave this export alone."""
+        return _keep_marker(self.output).exists()
+
+
+def _keep_marker(output: Path) -> Path:
+    # A file beside the video, so the export folder stays the only record of what is there.
+    return output.with_name(f".{output.name}.keep")
+
 
 @dataclass(frozen=True)
 class ExportFile:
@@ -292,6 +336,7 @@ class ExportFile:
     name: str
     size: int
     modified: datetime
+    kept: bool
 
 
 class WebState:
@@ -304,6 +349,7 @@ class WebState:
         camera_loader: CameraLoader | None = None,
         thumbnail_loader: ThumbnailLoader | None = None,
         exporter: Exporter | None = None,
+        frame_loader: FrameLoader | None = None,
     ) -> None:
         """Initialize state with overridable service operations for tests."""
         self.settings = settings
@@ -326,7 +372,12 @@ class WebState:
         )
         self._job_mutation_lock = asyncio.Lock()
         self._job_state_file = settings.data_dir / "web-jobs.json"
-        self._automation_registry = AutomationRegistry(settings.data_dir / "web-automations.json")
+        self._encode_slot = asyncio.Semaphore(1)
+        self._alert_tasks: set[asyncio.Task[None]] = set()
+        self._automation_registry = AutomationRegistry(
+            settings.data_dir / "web-automations.json",
+            on_pause=lambda item: self._alert(f"The Daily Automation {item.name!r} is paused. {item.last_error}"),
+        )
         self._automation_tasks: dict[str, asyncio.Task[None]] = {}
         self._automation_wakes: dict[str, asyncio.Event] = {}
         self._automation_engine = DailyAutomationEngine(
@@ -336,6 +387,15 @@ class WebState:
             exporter=self._run_export,
             check_storage=self._daily_storage_problem,
         )
+        self.long_term = LongTermTimelapses(
+            settings.data_dir,
+            settings.output_dir,
+            load_frame=frame_loader or self._load_recorded_frame,
+            on_change=self._changed,
+            alert=self._alert,
+            now=settings.now,
+        )
+        self._long_term_task: asyncio.Task[None] | None = None
 
     @property
     def automations(self) -> dict[str, DailyAutomation]:
@@ -351,7 +411,7 @@ class WebState:
                 message = (
                     f"Web storage directory {directory} is not writable by the server process. "
                     "For Docker bind mounts, set TIMELAPSE_UID and TIMELAPSE_GID to the host directory owner's "
-                    "numeric IDs, rebuild the image, and recreate the container."
+                    "numeric IDs, then recreate the container."
                 )
                 raise RuntimeError(message) from exc
         await self._load_jobs()
@@ -362,10 +422,15 @@ class WebState:
         for automation in self._automation_registry.list():
             if automation.status == "active":
                 self._start_automation_task(automation.id)
+        self.long_term.load()
+        self._long_term_task = asyncio.create_task(self.long_term.run(), name="long-term-timelapses")
 
     async def close(self) -> None:
         """Cancel background work during server shutdown."""
         tasks = [task for task in self._automation_tasks.values() if not task.done()]
+        tasks += self._alert_tasks
+        if self._long_term_task is not None:
+            tasks.append(self._long_term_task)
         for task in tasks:
             task.cancel()
         if tasks:
@@ -375,6 +440,7 @@ class WebState:
             task.cancel()
         if thumbnails:
             await asyncio.gather(*thumbnails, return_exceptions=True)
+        await self.long_term.close()
         await self._coordinator.close()
         try:
             async with self._job_mutation_lock:
@@ -473,7 +539,7 @@ class WebState:
         self.settings.validate_export_range(start, end)
         selected = await self._selected_cameras(camera_ids)
         await self.prune_exports()
-        config = self.settings.config(start, end, speed, full_day=full_day or daily)
+        config = self.settings.config(start, end, speed, full_day=full_day)
         specs = []
         for camera in selected:
             job_id = secrets.token_urlsafe(9)
@@ -511,7 +577,7 @@ class WebState:
                 message = "Cancel this export before deleting it."
                 raise ValueError(message)
             if job.status == "completed":
-                await asyncio.to_thread(job.output.unlink, missing_ok=True)
+                await asyncio.to_thread(self._delete_export, job.output)
             await asyncio.to_thread(self._thumbnail_path(job_id).unlink, missing_ok=True)
             del self.jobs[job_id]
             try:
@@ -550,7 +616,26 @@ class WebState:
             if path is None:
                 message = "That export is no longer on the server."
                 raise ValueError(message)
-            await asyncio.to_thread(path.unlink, missing_ok=True)
+            await asyncio.to_thread(self._delete_export, path)
+            self._changed()
+
+    @staticmethod
+    def _delete_export(path: Path) -> None:
+        path.unlink(missing_ok=True)
+        _keep_marker(path).unlink(missing_ok=True)
+
+    async def keep_export(self, name: str, *, keep: bool) -> None:
+        """Protect a finished video from retention, or stop protecting it."""
+        async with self._job_mutation_lock:
+            path = self.settings.output_dir / name
+            if Path(name).name != name or await asyncio.to_thread(self._export_file, path) is None:
+                message = "That export is no longer on the server."
+                raise ValueError(message)
+            marker = _keep_marker(path)
+            if keep:
+                await asyncio.to_thread(marker.touch)
+            else:
+                await asyncio.to_thread(marker.unlink, missing_ok=True)
             self._changed()
 
     async def prune_exports(self) -> None:
@@ -580,7 +665,9 @@ class WebState:
         )
         return created[0]
 
-    async def create_automation(self, name: str, camera_ids: list[str], speed: str) -> DailyAutomation:
+    async def create_automation(
+        self, name: str, camera_ids: list[str], speed: str, *, window: tuple[str, str] | None = None
+    ) -> DailyAutomation:
         """Persist and start a named Daily Automation."""
         selected = await self._selected_cameras(camera_ids)
         if speed not in SPEED_TO_FPS:
@@ -593,6 +680,7 @@ class WebState:
             output_directory=self.settings.output_dir,
             timezone=self.settings.timezone_name,
             now=self.settings.now(),
+            window=window,
         )
         self._start_automation_task(automation.id)
         self._changed()
@@ -737,6 +825,66 @@ class WebState:
     async def _run_export(self, job_id: str, config: Config, camera: CameraInfo, output: Path) -> None:
         job = self.jobs[job_id]
         await self._exporter(config, camera, output, partial(self._report_progress, job))
+        # Protect already compresses 1x recordings well; its timelapses store every frame as a full image.
+        if self.settings.compress != UNCOMPRESSED and config.speed != "1x":
+            await self._compress_export(job, output)
+
+    async def _compress_export(self, job: ExportJob, output: Path) -> None:
+        """Shrink a finished export, which stays valid and complete whatever happens here."""
+
+        def report(percent: float) -> None:
+            job.compress_percent = percent
+            self._changed(progress=True)
+
+        report(0.0)
+        try:
+            async with self._encode_slot:
+                job.note = await compress_video(
+                    output, self.settings.compress, gpu=self.settings.gpu, vmaf=self.settings.vmaf, on_progress=report
+                )
+        except asyncio.CancelledError:
+            # The export itself is done, so cancelling now only skips the compression.
+            job.note = "Compression was cancelled, so the original video was kept."
+            if (task := asyncio.current_task()) is not None:
+                task.uncancel()
+        except (ChronoclipError, OSError) as exc:
+            _LOGGER.warning("Could not compress %s", output, exc_info=True)
+            job.note = f"Could not be compressed, so the original video was kept: {exc}"
+        finally:
+            job.compress_percent = None
+
+    async def _load_recorded_frame(self, camera: CameraInfo, timestamp: datetime) -> bytes | None:
+        return await fetch_recorded_frame(self._protect, self.settings.connection_settings(), camera, timestamp)
+
+    async def create_long_term(self, name: str, camera_id: str, times: str, start: date) -> LongTermTimelapse:
+        """Start saving frames from one camera every day."""
+        camera = await self.camera(camera_id)
+        return self.long_term.create(name, camera, times, start, self.settings.timezone_name)
+
+    async def build_long_term(self, timelapse_id: str, first: date, last: date, fps: int) -> None:
+        """Start building a video from saved frames, if there is room for it."""
+        await self._ensure_storage_quota()
+        codec = "h264" if self.settings.compress == UNCOMPRESSED else self.settings.compress
+        self.long_term.build(timelapse_id, first, last, fps, codec=codec, gpu=self.settings.gpu, slot=self._encode_slot)
+
+    def _alert(self, message: str) -> None:
+        """Send a webhook alert in the background."""
+        if self.settings.webhook_url:
+            task = asyncio.create_task(self._send_alert(message))
+            self._alert_tasks.add(task)
+            task.add_done_callback(self._alert_tasks.discard)
+
+    async def _send_alert(self, message: str) -> None:
+        # The network problem that paused an automation can also block the first attempt.
+        for delay in (*ALERT_RETRY_SECONDS, None):
+            try:
+                await send_alert(self.settings.webhook_url, message)
+            except ChronoclipError as exc:
+                _LOGGER.warning("%s", exc)
+            else:
+                return
+            if delay is not None:
+                await asyncio.sleep(delay)
 
     def _start_automation_task(self, automation_id: str) -> None:
         task = self._automation_tasks.get(automation_id)
@@ -775,7 +923,9 @@ class WebState:
         if active_jobs + requested_jobs > maximum_jobs:
             message = "The export queue is full. Wait for an active export to finish and try again."
             raise WebCapacityError(message)
+        await self._ensure_storage_quota()
 
+    async def _ensure_storage_quota(self) -> None:
         quota = await self._full_storage_quota()
         if quota is not None:
             message = f"The export storage quota is full ({quota}). Delete old exports and try again."
@@ -823,12 +973,12 @@ class WebState:
         if not stat.S_ISREG(info.st_mode):
             return None
         modified = datetime.fromtimestamp(info.st_mtime, self.settings.timezone)
-        return ExportFile(path.name, info.st_size, modified)
+        return ExportFile(path.name, info.st_size, modified, _keep_marker(path).exists())
 
     def _delete_exports_before(self, cutoff: datetime, active: set[str]) -> set[str]:
         removed: set[str] = set()
         for path in self._export_paths():
-            if path.name in active:
+            if path.name in active or _keep_marker(path).exists():
                 continue
             try:
                 if path.stat().st_mtime < cutoff.timestamp():
@@ -890,6 +1040,7 @@ class WebState:
             started_at=_stored_datetime(started_at) if started_at else None,
             finished_at=_stored_datetime(finished_at) if finished_at else None,
             error=cast("str | None", item.get("error")),
+            note=cast("str | None", item.get("note")),
         )
 
     async def _load_jobs(self) -> None:
@@ -954,6 +1105,7 @@ class WebState:
                     "started_at": job.started_at.isoformat() if job.started_at else None,
                     "finished_at": job.finished_at.isoformat() if job.finished_at else None,
                     "error": job.error,
+                    "note": job.note,
                 }
                 for job in retained.values()
             ]
@@ -984,7 +1136,10 @@ class WebState:
         finally:
             with suppress(FileNotFoundError):
                 probe.unlink()
-        # A hard kill mid-download leaves its hidden temporary file, which still counts toward the quota.
+        # A hard kill leaves hidden temporary downloads, encodes and sample folders, which still count toward the quota.
         for leftover in directory.glob(".*.part"):
+            if leftover.is_dir():
+                shutil.rmtree(leftover, ignore_errors=True)
+                continue
             with suppress(OSError):
                 leftover.unlink()

@@ -7,7 +7,7 @@
   {% elif job.status == 'running' %}
     <progress aria-label="{{ job.camera.name }} export progress"></progress>
   {% endif %}
-  {% if job.status == 'running' %}
+  {% if job.status == 'running' and job.compress_percent is none %}
     <span class="mono progress-bytes">{{ job.downloaded_bytes | bytes }}{% if job.total_bytes %} / {{ job.total_bytes | bytes }}{% endif %} · {{ job.bytes_per_second | int | bytes }}/s</span>
   {% endif %}
 </div>

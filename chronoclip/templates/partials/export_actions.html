@@ -16,6 +16,19 @@
   >{{ icon('play', 18) }}</button>
 {% endmacro %}
 
+{% macro keep_export(filename, kept, label) %}
+  <button
+    class="icon-button keep-button"
+    type="button"
+    {{ 'hx-delete' if kept else 'hx-post' }}="/actions/files/{{ filename | urlencode }}/keep"
+    hx-target="#notifications"
+    hx-swap="innerHTML"
+    aria-pressed="{{ 'true' if kept else 'false' }}"
+    aria-label="Keep {{ label }}"
+    title="{{ 'Kept: retention never deletes this. Select to stop keeping it.' if kept else 'Keep: never delete this through retention' }}"
+  >{{ icon('bookmark', 18) }}</button>
+{% endmacro %}
+
 {% macro delete_export(url, label, confirmation) %}
   <button
     class="icon-button danger"

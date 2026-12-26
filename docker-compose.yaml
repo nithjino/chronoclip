@@ -1,11 +1,9 @@
 services:
   chronoclip:
-    build:
-      context: .
-      args:
-        TIMELAPSE_UID: ${TIMELAPSE_UID:-1000}
-        TIMELAPSE_GID: ${TIMELAPSE_GID:-1000}
+    image: ghcr.io/nithjino/chronoclip:${CHRONOCLIP_VERSION:-latest}
+    build: .
     container_name: chronoclip
+    user: "${TIMELAPSE_UID:-1000}:${TIMELAPSE_GID:-1000}"
     restart: unless-stopped
     env_file:
       - .env

@@ -15,6 +15,25 @@
     <p>Add {{ settings.missing_connection_values | join(', ') }} and restart</p>
   {% endif %}
 </div>
+<div class="server-info-row">
+  <strong>Compression</strong>
+  {% if settings.compress == 'off' %}
+    <p>Off</p>
+  {% else %}
+    <p>{{ 'AV1' if settings.compress == 'av1' else 'H.264' }}, {{ 'on the GPU when possible' if settings.gpu else 'on the CPU' }}{% if settings.vmaf %}, target VMAF {{ settings.vmaf }}{% endif %}</p>
+  {% endif %}
+</div>
+<div class="server-info-row">
+  <strong>Alerts</strong>
+  {% if settings.webhook_url %}
+    <p>
+      <button class="small-button" type="button" hx-post="/actions/alerts/test" hx-target="#alert-test-result" hx-swap="innerHTML" hx-disabled-elt="this">Send test alert</button>
+    </p>
+    <div id="alert-test-result" role="status"></div>
+  {% else %}
+    <p>Off. Set <code>TIMELAPSE_WEBHOOK_URL</code> to hear when an automation pauses.</p>
+  {% endif %}
+</div>
 <div
   class="server-info-row"
   id="host-storage-status"

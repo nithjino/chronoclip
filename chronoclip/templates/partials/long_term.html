@@ -1,0 +1,74 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/export_actions.html" import play_export %}
+{% if not summaries %}
+  <div class="empty-state">
+    <strong>No long-term timelapses yet</strong>
+    <p>Pick a camera to start saving a frame every day</p>
+  </div>
+{% endif %}
+{% for summary in summaries %}
+  {% set item = summary.timelapse %}
+  {% set url = '/actions/long-term/' ~ item.id %}
+  <article class="automation-card">
+    <div class="automation-head">
+      <div class="row-thumb" aria-hidden="true">{{ icon('image', 20) }}{% if summary.frames %}<img src="/long-term/{{ item.id }}/frame?day={{ summary.last_day }}" alt="" loading="lazy">{% endif %}</div>
+      <div class="row-copy">
+        <h3>{{ item.name }}</h3>
+        <p class="muted">{{ item.camera.name }} · {{ item.times | join(', ') }}</p>
+      </div>
+    </div>
+    {% if item.last_error %}
+      <p class="automation-error">{{ icon('circle-alert', 18) }} <span>Could not save {{ item.next_day | date }}. Trying again every hour. {{ item.last_error }}</span></p>
+    {% endif %}
+    {% if summary.build_error %}
+      <p class="automation-error">{{ icon('circle-alert', 18) }} <span>{{ summary.build_error }}</span></p>
+    {% endif %}
+    {% if summary.build_percent is not none %}
+      <div class="progress status-running">
+        <span class="progress-status">Building video</span>
+        <progress aria-label="{{ item.name }} video progress" max="100" value="{{ summary.build_percent }}"></progress>
+        <span class="mono progress-percent">{{ '%.0f' | format(summary.build_percent) }}%</span>
+      </div>
+    {% elif summary.frames > 1 %}
+      <form class="build-form" hx-post="{{ url }}/build" hx-target="#notifications" hx-swap="innerHTML" hx-disabled-elt="find button">
+        <label class="field"><span>From</span><input type="date" name="first_day" value="{{ summary.first_day }}" min="{{ summary.first_day }}" max="{{ summary.last_day }}" required></label>
+        <label class="field"><span>To</span><input type="date" name="last_day" value="{{ summary.last_day }}" min="{{ summary.first_day }}" max="{{ summary.last_day }}" required></label>
+        <label class="field"><span>Frames per second</span>
+          <select name="fps">{% for fps in video_fps %}<option value="{{ fps }}" {% if fps == 24 %}selected{% endif %}>{{ fps }}</option>{% endfor %}</select>
+        </label>
+        <button class="secondary-button" type="submit">{{ icon('film', 18) }} Build video</button>
+      </form>
+    {% endif %}
+    {% for name, size in summary.videos %}
+      <div class="built-video">
+        <code class="file-name">{{ name }}</code>
+        <span class="muted">{{ size | bytes }}</span>
+        {% set file_url = '/files/' ~ (name | urlencode) %}
+        {{ play_export('file:' ~ name, file_url, '/actions' ~ file_url, item.name, 'Long-term timelapse', name, size, 'Play ' ~ name) }}
+      </div>
+    {% endfor %}
+    <div class="automation-foot">
+      <dl class="facts">
+        <div><dt>Saved frames</dt><dd>{{ summary.frames }}{% if summary.frames %} ({{ summary.size | bytes }}){% endif %}</dd></div>
+        {% if summary.frames %}<div><dt>Days</dt><dd>{{ summary.first_day | date }} – {{ summary.last_day | date }}</dd></div>{% endif %}
+        {% if item.missing_frames %}<div><dt>No recording</dt><dd>{{ item.missing_frames }} frame{% if item.missing_frames != 1 %}s{% endif %}</dd></div>{% endif %}
+      </dl>
+      <div class="row-actions">
+        {% if item.last_error %}
+          <button class="small-button" type="button" hx-post="{{ url }}/retry" hx-target="#notifications" hx-swap="innerHTML" hx-disabled-elt="this">{{ icon('rotate-ccw') }}Retry now</button>
+          <button class="small-button" type="button" hx-post="{{ url }}/skip" hx-target="#notifications" hx-swap="innerHTML" hx-disabled-elt="this" hx-confirm="Skip {{ item.next_day | date }}? Its missing frames will not be saved.">{{ icon('chevron-right') }}Skip day</button>
+        {% endif %}
+        <button
+          class="icon-button danger"
+          type="button"
+          hx-delete="{{ url }}"
+          hx-confirm="Delete {{ item.name }} and its {{ summary.frames }} saved frames? This cannot be undone. Videos you built stay under Exports."
+          hx-target="#notifications"
+          hx-swap="innerHTML"
+          aria-label="Delete {{ item.name }}"
+          title="Delete"
+        >{{ icon('trash', 18) }}</button>
+      </div>
+    </div>
+  </article>
+{% endfor %}
